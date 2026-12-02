@@ -397,7 +397,7 @@ class _ExamResultsPageState extends State<ExamResultsPage> {
     if (rows.isEmpty || _exporting) return;
     setState(() => _exporting = true);
     try {
-      await shareResultsExcel(context,
+      await saveResultsExcel(context,
           '${widget.course.code}-${widget.exam.name}', widget.exam, rows);
     } catch (error) {
       if (mounted) showError(context, error);

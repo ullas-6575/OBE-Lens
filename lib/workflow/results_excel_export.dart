@@ -98,7 +98,7 @@ String worksheetExcelXml(String name, List<List<String>> rows) =>
 String resultsExcelXml(Exam exam, List<Json> results) =>
     worksheetExcelXml('Results', resultsWorksheet(exam, results));
 
-Future<void> shareResultsExcel(BuildContext context, String examName, Exam exam,
+Future<void> saveResultsExcel(BuildContext context, String examName, Exam exam,
     List<Json> results) async {
   final bytes = Uint8List.fromList(utf8.encode(resultsExcelXml(exam, results)));
   await exportFile(context, bytes,

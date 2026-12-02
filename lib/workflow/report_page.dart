@@ -94,7 +94,7 @@ class ReportPage extends StatefulWidget {
       required this.course,
       required this.offering,
       required this.exam,
-      this.exporter = const ShareReportExporter()});
+      this.exporter = const SaveReportExporter()});
   @override
   State<ReportPage> createState() => _ReportPageState();
 }
@@ -416,6 +416,6 @@ class _ProgramReportPageState extends State<ProgramReportPage> {
                   onStale: () => setState(() {
                         _report = _load();
                       }),
-                  exporter: const ShareReportExporter())),
+                  exporter: const SaveReportExporter())),
       ]);
 }

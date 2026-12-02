@@ -34,8 +34,8 @@ String reportExcelXml(List<List<String>> rows) {
   return workbookExcelXml(sheets);
 }
 
-class ShareReportExporter implements ReportExporter {
-  const ShareReportExporter();
+class SaveReportExporter implements ReportExporter {
+  const SaveReportExporter();
   @override
   Future<void> export(
       BuildContext context, String title, List<List<String>> rows) async {
