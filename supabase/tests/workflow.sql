@@ -38,7 +38,18 @@ select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001'
 select set_config('request.jwt.claims','{"app_metadata":{"role":"admin"}}',true);
 insert into public.courses(id,code,title,outcomes) values
  ('10000000-0000-4000-8000-000000000001','CSE3200','Software Engineering',
- '[{"code":"CO1","description":"Apply principles","pos":["PO1"]}]');
+ '[{"code":"CO1","description":"Apply principles","pos":["PO(a)"]}]');
+-- Any number of COs, including blank and omitted statements.
+update public.courses set outcomes = outcomes || (
+  select jsonb_agg(jsonb_build_object('code', 'CO' || n, 'description', '', 'pos', '[]'::jsonb))
+  from generate_series(2, 6) n
+);
+update public.courses set outcomes = jsonb_set(outcomes, '{5}', (outcomes->5) - 'description');
+select pg_temp.assert_true((select jsonb_array_length(outcomes)=6 from public.courses), 'More than four COs with optional statements');
+select pg_temp.must_fail($q$update public.courses set outcomes=outcomes || (outcomes->0)$q$, 'unique CO');
+select pg_temp.must_fail($q$update public.courses set outcomes=jsonb_set(outcomes,'{0,description}','3')$q$, 'optional text');
+select pg_temp.must_fail($q$update public.courses set outcomes=jsonb_set(outcomes,'{0,pos}','["PO(m)"]')$q$, 'Invalid PO');
+select pg_temp.must_fail($q$update public.courses set outcomes=jsonb_set(outcomes,'{0,pos}','[null]')$q$, 'Invalid PO');
 insert into public.offerings(id,course_id,academic_year,term) values
  ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','2026','1'),
  ('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','2027','1');
@@ -56,6 +67,10 @@ select pg_temp.assert_true((select count(*)=0 from changed),'Teacher cannot appr
 insert into public.exams(id,offering_id,name,required_groups,questions) values
  ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','Final','["1-4"]',
  '[{"question":"1","part":"a","co":"CO1","max_mark":10}]');
+insert into public.exams(offering_id,name,required_groups,questions) values
+ ('20000000-0000-4000-8000-000000000001','Dynamic CO','["1-4"]',
+ '[{"question":"1","part":"a","co":"CO6","max_mark":10}]');
+select pg_temp.must_fail($q$update public.exams set questions=jsonb_set(questions,'{0,co}','"CO7"')$q$, 'CO mapping');
 select pg_temp.must_fail($q$insert into public.exams(offering_id,name) values
  ('20000000-0000-4000-8000-000000000002','Forbidden')$q$,'unavailable');
 
@@ -96,6 +111,10 @@ select pg_temp.assert_true((select count(*)=1 from public.results),'Admin can re
 update public.profiles set status='rejected' where id='00000000-0000-4000-8000-000000000004';
 select pg_temp.assert_true((select status='rejected' from public.profiles where id='00000000-0000-4000-8000-000000000004'),'Admin can reject a registration');
 select pg_temp.must_fail($q$update public.courses set outcomes='[]'$q$,'removed CO');
+select pg_temp.must_fail($q$update public.courses set outcomes=outcomes - 5$q$, 'removed CO');
+-- Unused COs may be removed without renumbering the mapped ones.
+update public.courses set outcomes = outcomes - 1;
+select pg_temp.assert_true((select jsonb_array_length(outcomes)=5 and outcomes->1->>'code'='CO3' from public.courses), 'Unused CO removal preserves codes');
 update public.courses set archived=true;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
 select set_config('request.jwt.claims','{}',true);

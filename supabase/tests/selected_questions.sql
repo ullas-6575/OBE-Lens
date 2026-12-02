@@ -1,8 +1,8 @@
 -- Run after shared_marks.sql in the disposable database; fixtures roll back.
 begin;
 set local role authenticated;
-select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
-select set_config('request.jwt.claims','{"app_metadata":{"role":"admin"}}',true);
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+select set_config('request.jwt.claims','{}',true);
 insert into public.exams(id,offering_id,name,required_groups,questions) values
  ('30000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000001',
   'Choose three','["1-4"]',

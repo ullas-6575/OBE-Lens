@@ -11,14 +11,12 @@ class MarkSheetApp extends StatelessWidget {
   final BaseOcrService? ocrService;
   final AuthService? authService;
   final WorkflowRepository? workflowRepository;
-  final bool enableTeacherPreview;
 
   const MarkSheetApp({
     super.key,
     this.ocrService,
     this.authService,
     this.workflowRepository,
-    this.enableTeacherPreview = false,
   });
 
   @override
@@ -30,7 +28,6 @@ class MarkSheetApp extends StatelessWidget {
       home: SessionGate(
           ocrService: ocrService,
           auth: authService ?? const SupabaseAuthService(),
-          enableTeacherPreview: enableTeacherPreview,
           repository: workflowRepository ??
               SupabaseWorkflowRepository(Supabase.instance.client)),
     );

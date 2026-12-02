@@ -2,6 +2,7 @@ import '../models/scan_workflow.dart';
 import 'package:flutter/material.dart';
 import '../models/marks_table_data.dart';
 import '../services/result_service.dart';
+import '../widgets/logout_button.dart';
 import '../widgets/edit_mark_dialog.dart';
 import '../widgets/selected_image.dart';
 import 'image_source_screen.dart';
@@ -562,6 +563,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
               ),
             ],
           ),
+          const LogoutButton(),
         ],
       ),
       body: SafeArea(

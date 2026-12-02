@@ -47,11 +47,11 @@ Future<ReportSnapshot> loadExamReport(WorkflowRepository repository,
         'Three answers count automatically; when four are answered, the teacher selects three. Missing answer slots score zero in the overall total.'
       ],
     ['Students / excluded scripts', '${report.students} / ${report.excluded}'],
-    ['Roll no', ...CourseOutcome.codes],
+    ['Roll no', ...course.outcomeCodes],
     for (final student in report.studentRows)
       [
         student.rollNo,
-        for (final co in CourseOutcome.codes)
+        for (final co in course.outcomeCodes)
           student.outcomes[co]?.toString() ?? 'N/A',
       ],
     ['CO', 'Eligible', 'Attained', 'Attainment %', 'Level'],
@@ -164,12 +164,13 @@ class _ReportPreviewState extends State<ReportPreview> {
     }
   }
 
-  bool _isTableHeader(List<String> row) =>
-      row.length >= 2 &&
-      ((row[0] == 'CO' && row[1] == 'Eligible') ||
-          (row[0] == 'PO' && row[1] == 'Contribution %') ||
-          (row[0] == 'Roll no' && row[1] == 'CO1') ||
-          (row[0] == 'Course' && row[1] == 'PO'));
+  bool _isTableHeader(List<String> row) {
+    if (row.isNotEmpty && row.first == 'Roll no') return true;
+    return row.length >= 2 &&
+        ((row[0] == 'CO' && row[1] == 'Eligible') ||
+            (row[0] == 'PO' && row[1] == 'Contribution %') ||
+            (row[0] == 'Course' && row[1] == 'PO'));
+  }
 
   Widget _sectionTitle(String title) => Padding(
         padding: const EdgeInsets.only(top: 22, bottom: 8),
@@ -314,7 +315,7 @@ class _ProgramReportPageState extends State<ProgramReportPage> {
 
   Future<ReportSnapshot> _load() async {
     final courses = await widget.repository.courses();
-    final poCourses = SplayTreeMap<String, List<double>>(comparePoCodes);
+    final poCourses = SplayTreeMap<String, List<double>>();
     final issues = <String>[];
     final fingerprints = <Object>[];
     final detailRows = <List<String>>[];
@@ -325,7 +326,7 @@ class _ProgramReportPageState extends State<ProgramReportPage> {
       for (final offering in offerings) {
         final exams = await widget.repository.exams(offering.id);
         if (exams.isEmpty) issues.add('${course.code}: no exams configured.');
-        final coursePos = SplayTreeMap<String, List<double>>(comparePoCodes);
+        final coursePos = SplayTreeMap<String, List<double>>();
         for (final exam in exams) {
           final snapshot =
               await loadExamReport(widget.repository, course, offering, exam);

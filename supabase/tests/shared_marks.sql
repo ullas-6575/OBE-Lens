@@ -26,7 +26,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000001
 select set_config('request.jwt.claims', '{"app_metadata":{"role":"admin"}}', true);
 insert into public.courses(id, code, title, outcomes) values
  ('10000000-0000-4000-8000-000000000001', 'SHARED', 'Shared course',
-  '[{"code":"CO1","description":"Apply principles","pos":["PO1"]}]');
+  '[{"code":"CO1","description":"Apply principles","pos":["PO(a)"]}]');
 insert into public.offerings(id, course_id, academic_year, term) values
  ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '2026', '1');
 insert into public.teaching_assignments(offering_id, teacher_id)
@@ -34,6 +34,8 @@ select '20000000-0000-4000-8000-000000000001', id from public.profiles
 where id in ('00000000-0000-4000-8000-000000000002',
              '00000000-0000-4000-8000-000000000003',
              '00000000-0000-4000-8000-000000000005');
+select set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000002', true);
+select set_config('request.jwt.claims', '{}', true);
 insert into public.exams(id, offering_id, name, required_groups, questions) values
  ('30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
   'Final', '["1-4","5-8"]',

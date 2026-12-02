@@ -4,6 +4,7 @@ import '../models/marks_table_data.dart';
 import '../models/table_selection.dart';
 import '../services/ocr_service.dart';
 import '../services/result_service.dart';
+import '../widgets/logout_button.dart';
 import '../widgets/scanner_overlay.dart';
 import '../widgets/selected_image.dart';
 import 'verification_screen.dart';
@@ -163,6 +164,7 @@ class _ImageProcessingScreenState extends State<ImageProcessingScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const [LogoutButton()],
         title: const Text('Scanning Marks Table'),
         centerTitle: true,
         leading: IconButton(

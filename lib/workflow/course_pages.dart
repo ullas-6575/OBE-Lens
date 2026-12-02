@@ -19,9 +19,21 @@ class CourseListPage extends StatefulWidget {
 }
 
 class _CourseListPageState extends State<CourseListPage> {
-  late Future<List<Course>> _courses = widget.repository.courses();
+  late Future<List<(Course, Offering?)>> _courses = _loadCourses();
+
+  Future<List<(Course, Offering?)>> _loadCourses() async {
+    final courses = await widget.repository.courses();
+    if (widget.isAdmin) return [for (final course in courses) (course, null)];
+    final offerings = await Future.wait(
+        courses.map((course) => widget.repository.offerings(course.id)));
+    return [
+      for (var index = 0; index < courses.length; index++)
+        for (final offering in offerings[index]) (courses[index], offering),
+    ];
+  }
+
   void _reload() => setState(() {
-        _courses = widget.repository.courses();
+        _courses = _loadCourses();
       });
   @override
   Widget build(BuildContext context) => WorkflowPage(
@@ -42,21 +54,29 @@ class _CourseListPageState extends State<CourseListPage> {
                 builder: (courses) => Column(children: [
                       if (courses.isEmpty)
                         const Text(
-                            'No courses available. An admin must create an offering and assign a teacher.'),
-                      for (final course in courses)
+                            'No courses available. An admin must create a course and assign a teacher.'),
+                      for (final (course, offering) in courses)
                         ActionTile(
                             '${course.code} · ${course.title}',
-                            course.archived
-                                ? 'Archived · historical results'
-                                : '${course.outcomes.length} course outcomes',
+                            offering?.label ??
+                                (course.archived
+                                    ? 'Archived · historical results'
+                                    : '${course.outcomes.length} course outcomes'),
                             Icons.menu_book, () async {
                           await openPage(
                               context,
-                              CoursePage(
-                                  repository: widget.repository,
-                                  course: course,
-                                  isAdmin: widget.isAdmin,
-                                  ocrService: widget.ocrService));
+                              offering != null
+                                  ? OfferingPage(
+                                      repository: widget.repository,
+                                      course: course,
+                                      offering: offering,
+                                      isAdmin: widget.isAdmin,
+                                      ocrService: widget.ocrService)
+                                  : CoursePage(
+                                      repository: widget.repository,
+                                      course: course,
+                                      isAdmin: widget.isAdmin,
+                                      ocrService: widget.ocrService));
                           if (mounted) _reload();
                         }),
                     ]))
@@ -75,16 +95,19 @@ class _CourseEditorState extends State<CourseEditor> {
   final _form = GlobalKey<FormState>();
   late final _code = TextEditingController(text: widget.course?.code);
   late final _title = TextEditingController(text: widget.course?.title);
-  late final List<CourseOutcome> _outcomes = [
-    for (var number = 1; number <= 4; number++)
-      widget.course?.outcomes.firstWhere(
-            (outcome) => outcome.code == 'CO$number',
-            orElse: () => CourseOutcome('CO$number', 'CO$number', const []),
-          ) ??
-          CourseOutcome('CO$number', 'CO$number', const []),
-  ];
+  late final List<CourseOutcome> _outcomes = [...?widget.course?.outcomes];
   late final bool _archived = widget.course?.archived ?? false;
   bool _busy = false;
+  String _year = '1', _term = '1';
+
+  void _addOutcome() {
+    final nextNumber = _outcomes.fold<int>(0, (largest, outcome) {
+          final number = int.parse(outcome.code.substring(2));
+          return number > largest ? number : largest;
+        }) +
+        1;
+    setState(() => _outcomes.add(CourseOutcome('CO$nextNumber', '', [])));
+  }
 
   @override
   void dispose() {
@@ -102,7 +125,9 @@ class _CourseEditorState extends State<CourseEditor> {
           code: _code.text,
           title: _title.text,
           outcomes: _outcomes,
-          archived: _archived);
+          archived: _archived,
+          year: _year,
+          term: _term);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) showError(context, e);
@@ -125,44 +150,95 @@ class _CourseEditorState extends State<CourseEditor> {
                   controller: _title,
                   decoration: const InputDecoration(labelText: 'Course title'),
                   validator: (v) => v!.trim().isEmpty ? 'Required' : null),
+              if (widget.course == null) ...[
+                DropdownButtonFormField<String>(
+                    value: _year,
+                    decoration: const InputDecoration(labelText: 'Year'),
+                    items: [
+                      for (var year = 1; year <= 4; year++)
+                        DropdownMenuItem(value: '$year', child: Text('$year'))
+                    ],
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _year = value!)),
+                DropdownButtonFormField<String>(
+                    value: _term,
+                    decoration: const InputDecoration(labelText: 'Term'),
+                    items: [
+                      for (var term = 1; term <= 2; term++)
+                        DropdownMenuItem(value: '$term', child: Text('$term'))
+                    ],
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _term = value!)),
+              ],
             ])),
         Text('Course outcomes and CO–PO mapping',
             style: Theme.of(context).textTheme.titleLarge),
         const Text(
-            'Select each PO linked to a CO. Reports treat checked links equally; they do not imply numeric weights.'),
+            'Add the course outcomes used by this course. Statements are optional. Select each linked PO; reports treat checked links equally.'),
+        OutlinedButton.icon(
+            onPressed: _busy ? null : _addOutcome,
+            icon: const Icon(Icons.add),
+            label: const Text('Add CO')),
         SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: DataTable(horizontalMargin: 12, columnSpacing: 12, columns: [
-              const DataColumn(label: Text('Course Outcomes')),
-              for (var p = 1; p <= 12; p++) DataColumn(label: Text('PO$p')),
-            ], rows: [
-              for (var number = 1; number <= 4; number++) _outcomeRow(number),
-            ])),
+            child: DataTable(
+                horizontalMargin: 12,
+                columnSpacing: 12,
+                dataRowMinHeight: 64,
+                dataRowMaxHeight: 96,
+                columns: [
+                  const DataColumn(label: Text('Course Outcomes')),
+                  const DataColumn(label: Text('CO statement (optional)')),
+                  const DataColumn(label: Text('Remove')),
+                  for (final po in programOutcomeCodes)
+                    DataColumn(label: Text(po)),
+                ],
+                rows: [
+                  for (var index = 0; index < _outcomes.length; index++)
+                    _outcomeRow(index),
+                ])),
         FilledButton(
             onPressed: _busy ? null : _save,
             child: Text(_busy ? 'Saving…' : 'Save course')),
       ]);
 
-  DataRow _outcomeRow(int number) {
-    final code = 'CO$number';
-    final index = _outcomes.indexWhere((outcome) => outcome.code == code);
+  DataRow _outcomeRow(int index) {
     final outcome = _outcomes[index];
-    return DataRow(cells: [
+    final code = outcome.code;
+    return DataRow(key: ValueKey(code), cells: [
       DataCell(Text(code)),
-      for (var p = 1; p <= 12; p++)
+      DataCell(SizedBox(
+          width: 260,
+          child: TextFormField(
+              key: ValueKey('$code-statement'),
+              initialValue: outcome.description,
+              enabled: !_busy,
+              maxLines: 2,
+              decoration:
+                  InputDecoration(labelText: '$code statement (optional)'),
+              onChanged: (value) => _outcomes[index] =
+                  CourseOutcome(code, value, _outcomes[index].pos)))),
+      DataCell(IconButton(
+          tooltip: 'Remove $code',
+          icon: const Icon(Icons.delete_outline),
+          onPressed:
+              _busy ? null : () => setState(() => _outcomes.removeAt(index)))),
+      for (final po in programOutcomeCodes)
         DataCell(Checkbox(
-            value: outcome.pos.contains('PO$p'),
+            value: outcome.pos.contains(po),
             onChanged: _busy
                 ? null
                 : (selected) => setState(() {
                       final pos = [...outcome.pos];
                       if (selected == true) {
-                        pos.add('PO$p');
+                        pos.add(po);
                       } else {
-                        pos.remove('PO$p');
+                        pos.remove(po);
                       }
-                      _outcomes[index] =
-                          CourseOutcome(code, outcome.description, pos);
+                      _outcomes[index] = CourseOutcome(
+                          code, _outcomes[index].description, pos);
                     }))),
     ]);
   }
@@ -192,60 +268,13 @@ class _CoursePageState extends State<CoursePage> {
         _offerings = widget.repository.offerings(_course.id);
       });
 
-  Future<List<String>?> _newOfferingDetails() {
-    var selectedYear = '1';
-    var selectedTerm = '1';
-    return showDialog<List<String>>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-            builder: (context, setDialogState) => AlertDialog(
-                    title: const Text('New offering'),
-                    content: SizedBox(
-                        width: 440,
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                          DropdownButtonFormField<String>(
-                              value: selectedYear,
-                              decoration:
-                                  const InputDecoration(labelText: 'Year'),
-                              items: [
-                                for (var year = 1; year <= 4; year++)
-                                  DropdownMenuItem(
-                                      value: '$year', child: Text('$year')),
-                              ],
-                              onChanged: (value) =>
-                                  setDialogState(() => selectedYear = value!)),
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<String>(
-                              value: selectedTerm,
-                              decoration:
-                                  const InputDecoration(labelText: 'Term'),
-                              items: [
-                                for (var term = 1; term <= 2; term++)
-                                  DropdownMenuItem(
-                                      value: '$term', child: Text('$term')),
-                              ],
-                              onChanged: (value) =>
-                                  setDialogState(() => selectedTerm = value!)),
-                        ])),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(dialogContext),
-                          child: const Text('Cancel')),
-                      FilledButton(
-                          onPressed: () => Navigator.pop(
-                              dialogContext, [selectedYear, selectedTerm]),
-                          child: const Text('Continue')),
-                    ])));
-  }
-
   Future<void> _deleteCourse() async {
     final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
                 title: const Text('Delete course?'),
                 content: const Text(
-                    'A course can be deleted only when it has no offerings. Courses with offerings cannot be deleted because they have linked exam and result history.'),
+                    'A course can be deleted only when it has no exams. Its teacher assignments will also be removed. Courses with exam or result history cannot be deleted.'),
                 actions: [
                   TextButton(
                       onPressed: () => Navigator.pop(context, false),
@@ -268,7 +297,7 @@ class _CoursePageState extends State<CoursePage> {
 
   @override
   Widget build(BuildContext context) =>
-      WorkflowPage(title: '${_course.code} · Offerings', children: [
+      WorkflowPage(title: '${_course.code} · Course', children: [
         Text(_course.title),
         if (widget.isAdmin)
           OutlinedButton(
@@ -287,6 +316,7 @@ class _CoursePageState extends State<CoursePage> {
                     if (mounted) {
                       setState(() => _course =
                           courses.firstWhere((c) => c.id == _course.id));
+                      _reload();
                     }
                   } catch (e) {
                     if (context.mounted) showError(context, e);
@@ -294,60 +324,30 @@ class _CoursePageState extends State<CoursePage> {
                 }
               },
               child: const Text('Edit course and CO–PO mapping')),
-        if (widget.isAdmin && !_course.archived)
-          FilledButton(
-              onPressed: _busy
-                  ? null
-                  : () async {
-                      final values = await _newOfferingDetails();
-                      if (values == null || !mounted) return;
-                      setState(() => _busy = true);
-                      try {
-                        await widget.repository
-                            .addOffering(_course.id, values[0], values[1]);
-                        _reload();
-                      } catch (e) {
-                        if (context.mounted) showError(context, e);
-                      } finally {
-                        if (mounted) setState(() => _busy = false);
-                      }
-                    },
-              child: const Text('Add year / term offering')),
-        LoadView(
-            future: _offerings,
-            retry: _reload,
-            builder: (offerings) => Column(children: [
-                  if (offerings.isEmpty)
-                    const Text('No offerings assigned or configured.'),
-                  for (final offering in offerings)
-                    Card(
-                        child: Column(children: [
-                      ListTile(
-                          title: Text(offering.label),
-                          subtitle: const Text('Exams and results'),
-                          leading: const Icon(Icons.calendar_month),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => openPage(
-                              context,
-                              OfferingPage(
-                                  repository: widget.repository,
-                                  course: _course,
-                                  offering: offering,
-                                  isAdmin: widget.isAdmin,
-                                  ocrService: widget.ocrService))),
-                      if (widget.isAdmin)
-                        Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton.icon(
-                                onPressed: () => openPage(
-                                    context,
-                                    AssignmentPage(
-                                        repository: widget.repository,
-                                        offering: offering)),
-                                icon: const Icon(Icons.person_add),
-                                label: const Text('Assign teachers'))),
-                    ])),
-                ]))
+        if (widget.isAdmin)
+          LoadView(
+              future: _offerings,
+              retry: _reload,
+              builder: (offerings) => Column(children: [
+                    if (offerings.isEmpty)
+                      const Text(
+                          'Save the course configuration before assigning a teacher.'),
+                    for (final offering in offerings)
+                      Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: FilledButton.icon(
+                              icon: const Icon(Icons.person_add),
+                              label: Text(offerings.length == 1
+                                  ? 'Assign teacher'
+                                  : 'Assign teacher · ${offering.label}'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => openPage(
+                                      context,
+                                      AssignmentPage(
+                                          repository: widget.repository,
+                                          offering: offering)))),
+                  ])),
       ]);
 }
 
@@ -374,48 +374,52 @@ class _OfferingPageState extends State<OfferingPage> {
         _exams = widget.repository.exams(widget.offering.id);
       });
   @override
-  Widget build(BuildContext context) => WorkflowPage(
+  Widget build(BuildContext context) => widget.isAdmin
+      ? WorkflowPage(title: widget.course.code, children: const [
+          Text('Only assigned teachers can configure exams and scan marks.'),
+        ])
+      : WorkflowPage(
           title: '${widget.course.code} · ${widget.offering.label}',
           children: [
-            if (!widget.course.archived)
-              FilledButton(
-                  onPressed: () async {
-                    await openPage(
-                        context,
-                        ExamEditor(
-                            repository: widget.repository,
-                            course: widget.course,
-                            exam: Exam(
-                                id: '',
-                                offeringId: widget.offering.id,
-                                name: '')));
-                    if (mounted) _reload();
-                  },
-                  child: const Text('Add exam')),
-            LoadView(
-                future: _exams,
-                retry: _reload,
-                builder: (exams) => Column(children: [
-                      if (exams.isEmpty)
-                        const Text(
-                            'Create an exam, then configure its questions and CO mappings.'),
-                      for (final exam in exams)
-                        ActionTile(
-                            exam.name,
-                            '${exam.questions.length} mapped question parts',
-                            Icons.assignment, () async {
-                          await openPage(
-                              context,
-                              ExamPage(
-                                  repository: widget.repository,
-                                  course: widget.course,
-                                  offering: widget.offering,
-                                  exam: exam,
-                                  ocrService: widget.ocrService));
-                          if (mounted) _reload();
-                        }),
-                    ]))
-          ]);
+              if (!widget.course.archived)
+                FilledButton(
+                    onPressed: () async {
+                      await openPage(
+                          context,
+                          ExamEditor(
+                              repository: widget.repository,
+                              course: widget.course,
+                              exam: Exam(
+                                  id: '',
+                                  offeringId: widget.offering.id,
+                                  name: '')));
+                      if (mounted) _reload();
+                    },
+                    child: const Text('Add exam')),
+              LoadView(
+                  future: _exams,
+                  retry: _reload,
+                  builder: (exams) => Column(children: [
+                        if (exams.isEmpty)
+                          const Text(
+                              'Create an exam, then configure its questions and CO mappings.'),
+                        for (final exam in exams)
+                          ActionTile(
+                              exam.name,
+                              '${exam.questions.length} mapped question parts',
+                              Icons.assignment, () async {
+                            await openPage(
+                                context,
+                                ExamPage(
+                                    repository: widget.repository,
+                                    course: widget.course,
+                                    offering: widget.offering,
+                                    exam: exam,
+                                    ocrService: widget.ocrService));
+                            if (mounted) _reload();
+                          }),
+                      ]))
+            ]);
 }
 
 class AssignmentPage extends StatefulWidget {
@@ -436,7 +440,7 @@ class _AssignmentPageState extends State<AssignmentPage> {
       );
   @override
   Widget build(BuildContext context) => WorkflowPage(
-          title: 'Assign teachers · ${widget.offering.label}',
+          title: 'Assign teacher · ${widget.offering.label}',
           children: [
             LoadView(
                 future: _data,

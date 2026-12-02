@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/table_selection.dart';
 import '../services/ocr_service.dart';
+import '../widgets/logout_button.dart';
 import '../widgets/table_crop_overlay.dart';
 import '../widgets/selected_image.dart';
 import 'image_processing_screen.dart';
@@ -155,6 +156,7 @@ class _TableCropScreenState extends State<TableCropScreen> {
             onPressed: ready && !_detecting ? _detect : null,
             icon: const Icon(Icons.auto_fix_high),
           ),
+        const LogoutButton(),
       ]),
       body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
         // Scroll on short/landscape windows while keeping usable drag handles.

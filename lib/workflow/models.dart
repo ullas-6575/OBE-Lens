@@ -2,6 +2,21 @@ import '../models/marks_table_data.dart';
 
 typedef Json = Map<String, dynamic>;
 
+const programOutcomeCodes = [
+  'PO(a)',
+  'PO(b)',
+  'PO(c)',
+  'PO(d)',
+  'PO(e)',
+  'PO(f)',
+  'PO(g)',
+  'PO(h)',
+  'PO(i)',
+  'PO(j)',
+  'PO(k)',
+  'PO(l)',
+];
+
 /// An account can use the app only while it is approved.
 enum RegistrationStatus {
   pending,
@@ -19,14 +34,12 @@ enum RegistrationStatus {
 }
 
 class CourseOutcome {
-  static const codes = ['CO1', 'CO2', 'CO3', 'CO4'];
-
   final String code;
   final String description;
   final List<String> pos;
   const CourseOutcome(this.code, this.description, this.pos);
   factory CourseOutcome.fromJson(Json j) => CourseOutcome(j['code'] as String,
-      j['description'] as String, List<String>.from(j['pos'] as List));
+      j['description'] as String? ?? '', List<String>.from(j['pos'] as List));
   Json toJson() => {'code': code, 'description': description, 'pos': pos};
 }
 
@@ -34,6 +47,8 @@ class Course {
   final String id, code, title;
   final bool archived;
   final List<CourseOutcome> outcomes;
+  List<String> get outcomeCodes =>
+      outcomes.map((outcome) => outcome.code).toList();
   const Course(
       {required this.id,
       required this.code,
@@ -106,9 +121,9 @@ class AttainmentPolicy {
       final bound = levelBounds[index];
       if (!bound.isFinite ||
           bound < 0 ||
-          bound >= 100 ||
+          bound > 100 ||
           (index > 0 && bound <= levelBounds[index - 1])) {
-        return 'Level cutoffs must increase from L0 to L3 and be between 0 and less than 100.';
+        return 'Level thresholds must increase from Level 1 to Level 4 and be between 0 and 100.';
       }
     }
     return null;
@@ -116,15 +131,15 @@ class AttainmentPolicy {
 
   String level(double? percent) {
     if (percent == null) return 'N/A';
-    final index = levelBounds.indexWhere((bound) => percent <= bound);
-    return 'L${index < 0 ? 4 : index}';
+    final index = levelBounds.lastIndexWhere((bound) => percent >= bound);
+    return index < 0 ? 'Not attained' : 'Level ${index + 1}';
   }
 
   String get levelDescription => [
-        'L0: 0–${levelBounds[0]}%',
-        for (var index = 1; index < levelBounds.length; index++)
-          'L$index: >${levelBounds[index - 1]}–${levelBounds[index]}%',
-        'L4: >${levelBounds.last}%',
+        'Not attained: <${levelBounds[0]}%',
+        for (var index = 0; index < levelBounds.length - 1; index++)
+          'Level ${index + 1}: ≥${levelBounds[index]}–<${levelBounds[index + 1]}%',
+        'Level 4: ≥${levelBounds.last}%',
       ].join('; ');
 }
 
@@ -235,13 +250,14 @@ class Exam {
       return 'Select at least one required table group.';
     }
     final keys = <String>{};
+    final outcomeCodes = course.outcomeCodes;
     for (final q in questions) {
       if (!keys.add(q.key)) return 'Duplicate question part: ${q.key}.';
       if (!['1', '2', '3', '4', '5', '6', '7', '8'].contains(q.question) ||
           !MarksTableData.parts.contains(q.part) ||
           q.maxMark < 1 ||
           q.maxMark > 99 ||
-          !CourseOutcome.codes.contains(q.co)) {
+          !outcomeCodes.contains(q.co)) {
         return 'Every question needs a valid part, maximum (1–99), and course outcome.';
       }
       if (!requiredGroups.contains(q.group)) {

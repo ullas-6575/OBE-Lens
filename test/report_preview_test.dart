@@ -17,8 +17,8 @@ void main() {
       (tester) async {
     final repo = FakeWorkflowRepository();
     for (final entry in {
-      'CSE3200': ['PO10', 'PO2'],
-      'CSE3201': ['PO12', 'PO1'],
+      'CSE3200': ['PO(j)', 'PO(b)'],
+      'CSE3201': ['PO(l)', 'PO(a)'],
     }.entries) {
       repo.courseRows.add(Course(
           id: entry.key,
@@ -51,9 +51,9 @@ void main() {
     final rows = preview.report.rows;
     final header = rows.indexWhere((row) => row.first == 'PO');
     expect(rows.skip(header + 1).take(4).map((row) => row.first),
-        ['PO1', 'PO2', 'PO10', 'PO12']);
+        ['PO(a)', 'PO(b)', 'PO(j)', 'PO(l)']);
     expect(rows.where((row) => row.first == 'CSE3200').map((row) => row[1]),
-        ['PO2', 'PO10']);
+        ['PO(b)', 'PO(j)']);
     expect(preview.report.exportable, isTrue);
     final workbook = reportExcelXml(rows);
     expect(RegExp('<Worksheet ').allMatches(workbook).length, 3);
@@ -75,14 +75,14 @@ void main() {
         [
           ['Course', 'CSE3200 Software Engineering'],
           ['Offering', '2026 · Term 1'],
-          ['Roll no', 'CO1', 'CO2', 'CO3', 'CO4'],
+          ['Roll no', 'CO6', 'CO2', 'CO3', 'CO4'],
           ['2026001', '1', '0', '1', '0'],
           ['2026002', 'N/A', 'N/A', 'N/A', 'N/A'],
           ['CO', 'Eligible', 'Attained', 'Attainment %', 'Level'],
-          ['CO1', '1', '1', '100.00', 'L4'],
+          ['CO6', '1', '1', '100.00', 'Level 4'],
           ['Course PO contribution', 'Equal mean of linked CO percentages'],
           ['PO', 'Contribution %', 'Level'],
-          ['PO1', '100.00', 'L4'],
+          ['PO(a)', '100.00', 'Level 4'],
           ['Scope', 'Course contribution only.'],
         ],
         [],
@@ -106,11 +106,11 @@ void main() {
     expect(find.text('Status'), findsNothing);
     expect(find.text('Course'), findsOneWidget);
     expect(find.text('Eligible'), findsOneWidget);
-    expect(find.text('CO1'), findsNWidgets(2));
+    expect(find.text('CO6'), findsNWidgets(2));
     expect(find.text('CO4'), findsOneWidget);
-    expect(find.text('L4'), findsNWidgets(2));
+    expect(find.text('Level 4'), findsNWidgets(2));
     expect(find.text('COURSE PO CONTRIBUTION'), findsOneWidget);
-    expect(find.text('PO1'), findsOneWidget);
+    expect(find.text('PO(a)'), findsOneWidget);
     expect(find.text('fx'), findsNothing);
     expect(find.text('Scope'), findsNothing);
     expect(find.text('Export to Excel'), findsOneWidget);

@@ -62,8 +62,8 @@ class LocalPreviewWorkflowRepository implements WorkflowRepository {
       code: 'CSE3200',
       title: 'Software Engineering',
       outcomes: [
-        CourseOutcome('CO1', 'Apply engineering principles', ['PO1']),
-        CourseOutcome('CO2', 'Design and evaluate solutions', ['PO2']),
+        CourseOutcome('CO1', 'Apply engineering principles', ['PO(a)']),
+        CourseOutcome('CO2', 'Design and evaluate solutions', ['PO(b)']),
         CourseOutcome('CO3', 'CO3', []),
         CourseOutcome('CO4', 'CO4', []),
       ],
@@ -129,11 +129,16 @@ class LocalPreviewWorkflowRepository implements WorkflowRepository {
 
   @override
   Future<void> deleteCourse(String id) async {
-    if (_offerings.any((offering) => offering.courseId == id)) {
+    final offeringIds = _offerings
+        .where((offering) => offering.courseId == id)
+        .map((offering) => offering.id)
+        .toSet();
+    if (_exams.any((exam) => offeringIds.contains(exam.offeringId))) {
       throw StateError(
-          'This course has offerings and cannot be deleted while they exist.');
+          'This course has exams and cannot be deleted while they exist.');
     }
     _courses.removeWhere((course) => course.id == id);
+    _offerings.removeWhere((offering) => offering.courseId == id);
   }
 
   @override
@@ -143,6 +148,8 @@ class LocalPreviewWorkflowRepository implements WorkflowRepository {
     required String title,
     required List<CourseOutcome> outcomes,
     required bool archived,
+    String year = '1',
+    String term = '1',
   }) async {
     final courseId = id ?? 'preview-course-${_nextId++}';
     _courses.removeWhere((course) => course.id == courseId);
@@ -153,18 +160,16 @@ class LocalPreviewWorkflowRepository implements WorkflowRepository {
       outcomes: List.unmodifiable(outcomes),
       archived: archived,
     ));
+    if (!_offerings.any((offering) => offering.courseId == courseId)) {
+      _offerings
+          .add(Offering('preview-offering-${_nextId++}', courseId, year, term));
+    }
   }
 
   @override
   Future<List<Offering>> offerings(String courseId) async => _offerings
       .where((offering) => offering.courseId == courseId)
       .toList(growable: false);
-
-  @override
-  Future<void> addOffering(String courseId, String year, String term) async {
-    _offerings.add(Offering(
-        'preview-offering-${_nextId++}', courseId, year.trim(), term.trim()));
-  }
 
   @override
   Future<List<String>> assignments(String offeringId) async =>

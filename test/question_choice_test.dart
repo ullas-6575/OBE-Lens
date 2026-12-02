@@ -9,8 +9,8 @@ import 'support/workflow_fakes.dart';
 
 const course =
     Course(id: 'course', code: 'CSE3200', title: 'Course', outcomes: [
-  CourseOutcome('CO1', 'First', ['PO1']),
-  CourseOutcome('CO2', 'Optional', ['PO1']),
+  CourseOutcome('CO1', 'First', ['PO(a)']),
+  CourseOutcome('CO2', 'Optional', ['PO(a)']),
 ]);
 const exam = Exam(
     id: 'exam',
@@ -97,7 +97,7 @@ void main() {
     expect(report.exportable, isTrue);
     expect(report.studentRows.single.outcomes, {'CO1': 1});
     expect(report.outcomes.map((score) => score.percent), [100, null]);
-    expect(report.poContribution['PO1'], 100);
+    expect(report.poContribution['PO(a)'], 100);
     final pending = const AttainmentCalculator().calculate(course, exam, [
       row(['5', '5', '5', '10'])
     ]);

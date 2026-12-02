@@ -4,6 +4,7 @@ import '../services/auth_service.dart';
 import '../services/ocr_service.dart';
 import '../workflow/dashboard.dart';
 import '../workflow/repository.dart';
+import '../widgets/logout_button.dart';
 import 'auth_screen.dart';
 import 'password_screen.dart';
 
@@ -11,13 +12,11 @@ class SessionGate extends StatefulWidget {
   final AuthService auth;
   final WorkflowRepository repository;
   final BaseOcrService? ocrService;
-  final bool enableTeacherPreview;
   const SessionGate(
       {super.key,
       required this.auth,
       required this.repository,
-      this.ocrService,
-      this.enableTeacherPreview = false});
+      this.ocrService});
   @override
   State<SessionGate> createState() => _SessionGateState();
 }
@@ -52,21 +51,23 @@ class _SessionGateState extends State<SessionGate> {
     super.dispose();
   }
 
+  Future<void> _signOut() async {
+    await widget.auth.signOut();
+    if (mounted) {
+      setState(() {
+        _recovery = false;
+        _signedIn = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_recovery) {
-      return PasswordScreen(
-          auth: widget.auth,
-          recovery: true,
-          onComplete: () async {
-            await widget.auth.signOut();
-            if (mounted) {
-              setState(() {
-                _recovery = false;
-                _signedIn = false;
-              });
-            }
-          });
+      return LogoutScope(
+          onLogout: _signOut,
+          child: PasswordScreen(
+              auth: widget.auth, recovery: true, onComplete: _signOut));
     }
     if (!_signedIn) {
       return AuthScreen(
@@ -77,19 +78,16 @@ class _SessionGateState extends State<SessionGate> {
     }
     // A dedicated authenticated navigator is disposed on sign-out/session loss.
     // Back cannot reveal protected pages after returning to login.
-    return NavigatorPopHandler(
-        onPop: () => _navigatorKey.currentState?.maybePop(),
-        child: Navigator(
-            key: _navigatorKey,
-            onGenerateRoute: (_) => MaterialPageRoute(
-                builder: (_) => Dashboard(
-                    repository: widget.repository,
-                    isAdmin: widget.auth.isAdmin,
-                    enableTeacherPreview: widget.enableTeacherPreview,
-                    ocrService: widget.ocrService,
-                    signOut: () async {
-                      await widget.auth.signOut();
-                      if (mounted) setState(() => _signedIn = false);
-                    }))));
+    return LogoutScope(
+        onLogout: _signOut,
+        child: NavigatorPopHandler(
+            onPop: () => _navigatorKey.currentState?.maybePop(),
+            child: Navigator(
+                key: _navigatorKey,
+                onGenerateRoute: (_) => MaterialPageRoute(
+                    builder: (_) => Dashboard(
+                        repository: widget.repository,
+                        isAdmin: widget.auth.isAdmin,
+                        ocrService: widget.ocrService)))));
   }
 }

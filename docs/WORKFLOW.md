@@ -18,10 +18,12 @@ configuration, persistent results, corrections, attainment and report export.
    and [`20261120130000_repair_registration_review_access.sql`](../supabase/migrations/20261120130000_repair_registration_review_access.sql)
    and [`20261127185331_confirm_question_group_replacement.sql`](../supabase/migrations/20261127185331_confirm_question_group_replacement.sql)
    and [`20261127190719_teacher_selected_three_questions.sql`](../supabase/migrations/20261127190719_teacher_selected_three_questions.sql)
+   and [`20261202163716_dynamic_course_outcomes_and_lettered_pos.sql`](../supabase/migrations/20261202163716_dynamic_course_outcomes_and_lettered_pos.sql)
+   and [`20261202171406_admin_assignment_only_fixed_offerings.sql`](../supabase/migrations/20261202171406_admin_assignment_only_fixed_offerings.sql)
    to the intended Supabase project. The migrations are additive: existing
    results keep `exam_id = null` and remain separate from course results.
-   The CO restriction migration requires existing exam mappings to use CO1–CO4; update
-   mappings that use other outcomes before applying it. Do not reapply the
+   The final migration allows any number of COs with optional statements and converts
+   numeric PO links to PO(a)–PO(l), preserving definitions and exam mappings. Do not reapply the
    original migration to a database where it already ran.
 2. Create the first administrator using a trusted Supabase administrator account:
    create the account in Supabase Auth, then run
@@ -39,8 +41,13 @@ configuration, persistent results, corrections, attainment and report export.
    preserved. Another deployment can use `SUPABASE_URL` and
    `SUPABASE_PUBLISHABLE_KEY` through `--dart-define`.
 5. Admin: open **Registrations** to approve or reject new accounts, then create courses
-   and COs, select PO relationships, add year/term offerings, and assign approved teachers.
-6. Teacher: open an assigned offering, create an exam, define the used question
+   and any number of COs, optionally enter their statements, select PO(a)–PO(l)
+   relationships, set the fixed year/term when creating a course, and use
+   **Assign teacher** to assign approved teachers. Admins cannot configure exams or scan marks. Exam CO
+   dropdowns include only the COs configured for that course. A CO used by an exam
+   must be remapped before it can be removed.
+6. Teacher: select the course and year/term in **Assigned courses** to open its exams
+   directly, create an exam, define the used question
    parts, maxima, CO mappings, required groups, score threshold and CO target, then scan.
 
 Existing accounts are approved when the migration is applied to preserve access.
@@ -73,8 +80,7 @@ flowchart TD
     Admin --> Registrations[Registrations / approve or reject]
     Admin --> Courses[Manage courses]
     Courses --> Config[Course / CO / PO configuration]
-    Courses --> Offering[Year / term offering]
-    Offering --> Assign[Assign teachers]
+    Courses --> Assign[Assign teacher to fixed course offering]
     Teacher --> Assigned[Assigned courses / offering]
     Assigned --> Exam[Choose exam]
     Offering --> Exam
@@ -168,10 +174,14 @@ Apply `20261127190719_teacher_selected_three_questions.sql` before deploying thi
 
 - An offering is unique by course, academic year and term. Exams and assignments
   reference that offering; results reference their exam. Course records are
-  archived instead of deleted. Archiving blocks new course results and edits
+  created together with one fixed offering. Existing offerings and exam history
+  remain intact. Courses without exams can be deleted with their assignments;
+  courses with exams must be archived. Archiving blocks new results and edits
   while preserving reporting access.
 - RLS restricts teachers to approved accounts and assigned offerings. Teachers
-  can read only courses with an offering assigned to their account. Admin
+  can read only courses with an offering assigned to their account. Admins
+  manage courses and assignments; only approved assigned teachers may configure
+  exams or save marks, even when an admin has a teaching assignment. Admin
   authorization uses signed app metadata. The exposed save RPC uses invoker
   security and calls a private definer function that explicitly checks account
   approval and offering access before reading or writing results. Direct updates
@@ -201,8 +211,9 @@ Apply `20261127190719_teacher_selected_three_questions.sql` before deploying thi
 - For each CO, a student receives 1 when earned/possible marks meet the score
   threshold, otherwise 0. CO attainment is attained students / eligible students.
   The default student threshold is 50%, editable per exam. The editable level
-  cutoffs default to L0: 0–55%, L1: >55–65%, L2: >65–75%, L3: >75–85%,
-  and L4: >85%. Unassessed COs and excluded scripts display N/A.
+  minimum thresholds default to Level 1: 55%, Level 2: 65%, Level 3: 75%,
+  and Level 4: 85%. Values below Level 1 show Not attained. Each threshold is
+  inclusive. Unassessed COs and excluded scripts display N/A.
 - Checkbox links carry no implicit weights. Course PO contribution is the equal
   mean of eligible linked CO percentages. Program aggregation uses equal exam
   contributions within each course and equal course contributions per PO in the
@@ -214,8 +225,8 @@ Apply `20261127190719_teacher_selected_three_questions.sql` before deploying thi
   Results are paginated to avoid Supabase's default row limit truncating reports.
 - All results shows one row per student with Roll and mapped question-part
   columns, scoped to the selected course and exam. Selecting a roll opens its
-  details. The attainment worksheet shows Roll no and CO1–CO4, followed by CO
-  counts/percentages/levels and numerically sorted PO contributions.
+  details. The attainment worksheet shows Roll no and the course’s configured COs,
+  followed by CO counts/percentages/levels and alphabetically sorted PO(a)–PO(l) contributions.
 - Excel (.xls) is the only report export format. Attainment exports put Report
   details, Student CO attainment, CO attainment, and PO contributions on separate
   tabs in one workbook. Program exports separate details, PO contributions, and
