@@ -3,9 +3,6 @@ import 'dart:collection';
 import '../models/marks_table_data.dart';
 import 'models.dart';
 
-int comparePoCodes(String a, String b) =>
-    int.parse(a.substring(2)).compareTo(int.parse(b.substring(2)));
-
 class OutcomeScore {
   final String code;
   final int eligible, attained;
@@ -127,7 +124,7 @@ class AttainmentCalculator {
         .map((c) =>
             OutcomeScore(c.code, eligible[c.code] ?? 0, attained[c.code] ?? 0))
         .toList();
-    final contributions = SplayTreeMap<String, List<double>>(comparePoCodes);
+    final contributions = SplayTreeMap<String, List<double>>();
     for (final outcome in course.outcomes) {
       final score = outcomes.firstWhere((s) => s.code == outcome.code).percent;
       if (score == null) continue;

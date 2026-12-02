@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/result_service.dart';
+import '../widgets/logout_button.dart';
 import '../widgets/marks_grid_table.dart';
 
 class ResultsScreen extends StatefulWidget {
@@ -47,6 +48,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        actions: const [LogoutButton()],
         title: const Text('Saved Results'),
         centerTitle: true,
       ),

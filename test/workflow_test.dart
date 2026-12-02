@@ -49,11 +49,43 @@ void main() {
         RegistrationStatus.of({'approved': false}), RegistrationStatus.pending);
   });
 
-  test('Course outcomes are limited to CO1-CO4', () {
-    expect(CourseOutcome.codes, ['CO1', 'CO2', 'CO3', 'CO4']);
+  test('Exam mappings must belong to the course, including COs beyond CO4', () {
+    const course =
+        Course(id: 'course', code: 'CSE', title: 'Course', outcomes: [
+      CourseOutcome('CO5', '', []),
+      CourseOutcome('CO12', 'Optional statement', []),
+    ]);
+    Exam examFor(String co) => Exam(
+        id: '',
+        offeringId: '',
+        name: 'Exam',
+        requiredGroups: ['1-4'],
+        questions: [QuestionMapping('1', 'a', co, 10)]);
+    expect(course.outcomeCodes, ['CO5', 'CO12']);
+    expect(examFor('CO5').validate(course), isNull);
+    expect(examFor('CO12').validate(course), isNull);
+    expect(examFor('CO1').validate(course), isNotNull);
+    expect(examFor('CO5').validate(const Course(id: '', code: '', title: '')),
+        isNotNull);
   });
 
-  testWidgets('Admin configures CO links, an offering, assignment and an exam',
+  test('CO statements may be missing or empty when loading saved data', () {
+    for (final description in [
+      <String, dynamic>{},
+      {'description': ''}
+    ]) {
+      final outcome = CourseOutcome.fromJson({
+        'code': 'CO5',
+        'pos': ['PO(l)'],
+        ...description
+      });
+      expect(outcome.description, isEmpty);
+      expect(outcome.toJson()['description'], '');
+    }
+  });
+
+  testWidgets(
+      'Admin creates and assigns a course; its teacher configures the exam',
       (tester) async {
     final repo = FakeWorkflowRepository();
     await tester.pumpWidget(MarkSheetApp(
@@ -67,23 +99,31 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(0), 'CSE3200');
     await tester.enterText(
         find.byType(TextFormField).at(1), 'Software Engineering');
+    await tester.tap(find.text('Add CO'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(Checkbox).first);
     await tapVisible(tester, 'Save course');
-    expect(repo.courseRows.single.outcomes.first.pos, ['PO1']);
+    expect(repo.courseRows.single.outcomes.first.pos, ['PO(a)']);
     await tester.tap(find.text('CSE3200 · Software Engineering'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add year / term offering'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-    await tapVisible(tester, 'Assign teachers');
-    await tester.pumpAndSettle();
+    expect(repo.offeringRows.single.year, '1');
+    expect(repo.offeringRows.single.term, '1');
+    expect(find.text('Add year / term offering'), findsNothing);
+    expect(find.text('Add exam'), findsNothing);
+    expect(find.text('Scan'), findsNothing);
+    await tapVisible(tester, 'Assign teacher');
     await tester.tap(find.byType(CheckboxListTile));
     await tester.pumpAndSettle();
     expect(repo.assigned, ['teacher']);
-    await tester.pageBack();
+    await tester.pumpWidget(MarkSheetApp(
+        key: UniqueKey(),
+        authService: FakeAuthService(hasSession: true),
+        workflowRepository: repo));
     await tester.pumpAndSettle();
-    await tapVisible(tester, '1 · 1');
+    await tester.tap(find.text('Assigned courses'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CSE3200 · Software Engineering'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add exam'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'Final');
@@ -96,7 +136,7 @@ void main() {
     await tester.enterText(maxMark.first, '10');
     for (final entry in {
       'Student score threshold (%)': '70',
-      'L0 upper cutoff (%) — inclusive': '45',
+      'Level 1 minimum attainment (%)': '45',
     }.entries) {
       final field = find.widgetWithText(TextFormField, entry.key);
       await tester.scrollUntilVisible(field, 200,
@@ -125,13 +165,11 @@ void main() {
   testWidgets('Maximum marks keep saved values and start unset cells empty',
       (tester) async {
     final repo = seededRepository();
-    await tester.pumpWidget(MaterialApp(
-        initialRoute: '/edit',
-        routes: {
-          '/': (_) => const Scaffold(body: Text('Saved')),
-          '/edit': (_) => ExamEditor(
-              repository: repo, course: sampleCourse, exam: sampleExam),
-        }));
+    await tester.pumpWidget(MaterialApp(initialRoute: '/edit', routes: {
+      '/': (_) => const Scaffold(body: Text('Saved')),
+      '/edit': (_) =>
+          ExamEditor(repository: repo, course: sampleCourse, exam: sampleExam),
+    }));
     await tester.pumpAndSettle();
     final fields = find.descendant(
         of: find.byType(DataTable).first, matching: find.byType(TextField));
@@ -201,10 +239,10 @@ void main() {
     for (final text in [
       'Assigned courses',
       'CSE3200 · Software Engineering',
-      '2026 · Term 1',
       'Final',
       'Scan',
     ]) {
+      expect(find.text('Logout'), findsOneWidget);
       await tester.tap(find.text(text));
       await tester.pumpAndSettle();
     }
@@ -217,6 +255,7 @@ void main() {
     expect(source.ocrService, same(ocr));
     expect(source.workflow!.rollNo, 'ROLL001');
     expect(source.workflow!.groups, ['1-4']);
+    expect(find.text('Logout'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Student ROLL001'), findsOneWidget);
@@ -272,6 +311,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('CSE3200 · Software Engineering'), findsNothing);
+  });
+  testWidgets(
+      'Logout on a nested admin or teacher page clears protected history',
+      (tester) async {
+    for (final isAdmin in [false, true]) {
+      final auth = FakeAuthService(hasSession: true, isAdmin: isAdmin);
+      await tester.pumpWidget(MarkSheetApp(
+          key: UniqueKey(),
+          authService: auth,
+          workflowRepository: seededRepository()));
+      await tester.pumpAndSettle();
+      expect(find.text('Logout'), findsOneWidget);
+      for (final text in [
+        isAdmin ? 'Manage courses' : 'Assigned courses',
+        'CSE3200 · Software Engineering',
+        if (isAdmin) 'Assign teacher' else ...['Final', 'Scan'],
+      ]) {
+        await tester.tap(find.text(text));
+        await tester.pumpAndSettle();
+        expect(find.text('Logout'), findsOneWidget);
+      }
+      if (isAdmin) {
+        expect(find.byType(CheckboxListTile), findsOneWidget);
+        expect(find.text('Scan'), findsNothing);
+        expect(find.text('Add exam'), findsNothing);
+      } else {
+        await tester.enterText(find.byType(TextFormField), 'ROLL001');
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ImageSourceScreen), findsOneWidget);
+      }
+      expect(find.text('Logout'), findsOneWidget);
+      await tester.tap(find.text('Logout'));
+      await tester.pumpAndSettle();
+      expect(auth.hasSession, isFalse);
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.text('Logout'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(ImageSourceScreen), findsNothing);
+      expect(find.text('Welcome back'), findsOneWidget);
+      await auth.events.close();
+    }
   });
   testWidgets('Password recovery opens new-password page and returns to login',
       (tester) async {

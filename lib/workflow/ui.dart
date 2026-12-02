@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/logout_button.dart';
 
 Future<T?> openPage<T>(BuildContext context, Widget page, {String? name}) =>
     Navigator.of(context).push<T>(MaterialPageRoute(
@@ -17,7 +18,10 @@ class WorkflowPage extends StatelessWidget {
       {super.key, required this.title, required this.children, this.actions});
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title), actions: actions),
+        appBar: AppBar(title: Text(title), actions: [
+          ...?actions,
+          const LogoutButton(),
+        ]),
         body: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(

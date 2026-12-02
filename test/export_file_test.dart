@@ -66,9 +66,9 @@ void main() {
           ['Roll no', 'CO1', 'CO2', 'CO3', 'CO4'],
           ['001', '1', '0', '1', '0'],
           ['CO', 'Eligible', 'Attained', 'Attainment %', 'Level'],
-          ['CO1', '1', '1', '100', 'L4'],
+          ['CO1', '1', '1', '100', 'Level 4'],
           ['PO', 'Contribution %', 'Level'],
-          ['PO1', '100', 'L4'],
+          ['PO(a)', '100', 'Level 4'],
         ]);
         final workbook = await File(picker.path!).readAsString();
         expect(RegExp('<Worksheet ').allMatches(workbook).length, 4);

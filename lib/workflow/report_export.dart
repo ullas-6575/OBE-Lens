@@ -14,9 +14,10 @@ String reportExcelXml(List<List<String>> rows) {
   var section = 'Report details';
   for (final row in rows) {
     if (row.isEmpty) continue;
-    if (row.length >= 2) {
+    if (row.first == 'Roll no') {
+      section = 'Student CO attainment';
+    } else if (row.length >= 2) {
       section = switch ((row[0], row[1])) {
-        ('Roll no', 'CO1') => 'Student CO attainment',
         ('CO', 'Eligible') => 'CO attainment',
         ('PO', 'Contribution %') => 'PO contributions',
         ('Course', 'PO') => 'Course breakdown',

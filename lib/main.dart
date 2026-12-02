@@ -15,7 +15,6 @@ Future<void> main(List<String> arguments) async {
     bootstrap(
       authService: LocalPreviewAuthService(),
       workflowRepository: LocalPreviewWorkflowRepository(),
-      enableTeacherPreview: true,
     );
     return;
   }

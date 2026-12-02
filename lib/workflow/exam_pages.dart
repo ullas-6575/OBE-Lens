@@ -83,7 +83,7 @@ class _ExamPageState extends State<ExamPage> {
                     exam: _exam))),
         ActionTile(
             'Calculate attainment',
-            'Student CO1–CO4 worksheet, attainment levels and PO contribution',
+            'Student CO worksheet, attainment levels and PO contribution',
             Icons.analytics,
             () => openPage(
                 context,
@@ -119,7 +119,8 @@ class _ExamEditorState extends State<ExamEditor> {
       TextEditingController(text: bound.toString()),
   ];
   final Map<String, TextEditingController> _maxMarkControllers = {};
-  final Map<String, String> _cellOutcomes = {};
+  final Map<String, String?> _cellOutcomes = {};
+  late final _outcomeCodes = widget.course.outcomeCodes;
   late final _groups = <String>{
     if (widget.exam.id.isNotEmpty) ...widget.exam.requiredGroups,
   };
@@ -167,7 +168,8 @@ class _ExamEditorState extends State<ExamEditor> {
             key,
             () => TextEditingController(
                 text: existing?.maxMark.toString() ?? ''));
-        _cellOutcomes[key] = existing?.co ?? CourseOutcome.codes.first;
+        _cellOutcomes[key] = existing?.co ??
+            (_outcomeCodes.isEmpty ? null : _outcomeCodes.first);
       }
     }
   }
@@ -205,7 +207,7 @@ class _ExamEditorState extends State<ExamEditor> {
           }
           if (maximum == 0) continue;
           final co = _cellOutcomes[key];
-          if (co == null || !CourseOutcome.codes.contains(co)) {
+          if (co == null || !_outcomeCodes.contains(co)) {
             showError(context, 'Choose a course outcome for Q$question$part.');
             return null;
           }
@@ -238,7 +240,7 @@ class _ExamEditorState extends State<ExamEditor> {
 
   Widget _outcomeCell(String question, String part) {
     final key = _cellKey(question, part);
-    const outcomes = CourseOutcome.codes;
+    final outcomes = _outcomeCodes;
     final selectedOutcome = _cellOutcomes[key];
     return SizedBox(
         width: 88,
@@ -336,6 +338,9 @@ class _ExamEditorState extends State<ExamEditor> {
             controller: _name,
             enabled: !_disabled,
             decoration: const InputDecoration(labelText: 'Exam name')),
+        if (_outcomeCodes.isEmpty)
+          const Text(
+              'Ask an admin to add course outcomes before configuring this exam.'),
         const Text(
             'Select a question group to configure its questions. Enter the maximum mark and course outcome for each part a–g. Leave the maximum empty or enter 0 when that part does not exist.'),
         Wrap(spacing: 12, children: [
@@ -369,14 +374,10 @@ class _ExamEditorState extends State<ExamEditor> {
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(
-                  labelText: 'L$index upper cutoff (%) — inclusive')),
-        const Text(
-            'L4 applies above the L3 cutoff. Cutoffs can differ for each exam.'),
-        const Text(
-            'For each student, CO = 1 when their CO marks meet the score threshold, otherwise 0. CO attainment % = students with 1 ÷ eligible students × 100; its level follows the cutoffs above. PO contribution = equal mean of linked CO percentages. N/A marks count as zero; incomplete scripts are excluded.'),
+                  labelText: 'Level ${index + 1} minimum attainment (%)')),
         if (!widget.readOnly)
           FilledButton(
-              onPressed: _busy ? null : _save,
+              onPressed: _busy || _outcomeCodes.isEmpty ? null : _save,
               child: Text(_busy ? 'Saving…' : 'Save exam configuration')),
       ]);
 }

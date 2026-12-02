@@ -14,10 +14,17 @@ trap cleanup EXIT
   -o "-k $test_dir -c listen_addresses=''" start >/dev/null
 files=(-f "$project_dir/supabase/tests/auth_stub.sql")
 for migration in "$project_dir"/supabase/migrations/*.sql; do
-  files+=(-f "$migration")
+  if [[ "$migration" == *_dynamic_course_outcomes_and_lettered_pos.sql ]]; then
+    files+=(-f "$project_dir/supabase/tests/legacy_course_outcomes.sql"
+            -f "$migration"
+            -f "$project_dir/supabase/tests/course_outcomes_upgrade.sql")
+  else
+    files+=(-f "$migration")
+  fi
 done
 psql -X -h "$test_dir" -d postgres -v ON_ERROR_STOP=1 \
   "${files[@]}" -v keep_shared_fixtures=1 \
+  -f "$project_dir/supabase/tests/admin_assignment.sql" \
   -f "$project_dir/supabase/tests/workflow.sql" \
   -f "$project_dir/supabase/tests/shared_marks.sql" \
   -f "$project_dir/supabase/tests/selected_questions.sql"

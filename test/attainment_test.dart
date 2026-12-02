@@ -19,24 +19,35 @@ void main() {
   test('Level boundaries are inclusive and configurable without rounding', () {
     const policy = AttainmentPolicy();
     for (final entry in <double, String>{
-      0: 'L0',
-      55: 'L0',
-      55.01: 'L1',
-      56: 'L1',
-      65: 'L1',
-      65.01: 'L2',
-      75: 'L2',
-      75.01: 'L3',
-      85: 'L3',
-      85.01: 'L4',
-      100: 'L4',
+      0: 'Not attained',
+      54.999: 'Not attained',
+      55: 'Level 1',
+      55.01: 'Level 1',
+      56: 'Level 1',
+      64.999: 'Level 1',
+      65: 'Level 2',
+      65.01: 'Level 2',
+      74.999: 'Level 2',
+      75: 'Level 3',
+      75.01: 'Level 3',
+      84.999: 'Level 3',
+      85: 'Level 4',
+      85.01: 'Level 4',
+      100: 'Level 4',
     }.entries) {
       expect(policy.level(entry.key), entry.value, reason: '${entry.key}%');
     }
     expect(policy.level(null), 'N/A');
     const custom = AttainmentPolicy(levelBounds: [40, 60, 70, 90]);
-    expect(custom.level(55), 'L1');
-    expect(custom.level(85), 'L3');
+    expect(custom.level(55), 'Level 1');
+    expect(custom.level(85), 'Level 3');
+    expect(custom.level(39.999), 'Not attained');
+    expect(custom.level(40), 'Level 1');
+    const maximum = AttainmentPolicy(levelBounds: [55, 65, 75, 100]);
+    expect(maximum.validate(), isNull);
+    expect(maximum.level(100), 'Level 4');
+    expect(policy.levelDescription, contains('Not attained: <55.0%'));
+    expect(policy.levelDescription, contains('Level 4: ≥85.0%'));
     expect(AttainmentPolicy.fromJson(custom.toJson()).levelBounds,
         custom.levelBounds);
     expect(
@@ -53,7 +64,7 @@ void main() {
       const AttainmentPolicy(scoreThreshold: double.nan),
       const AttainmentPolicy(levelBounds: [55, 55, 75, 85]),
       const AttainmentPolicy(levelBounds: [55, 65, 60, 85]),
-      const AttainmentPolicy(levelBounds: [55, 65, 75, 100]),
+      const AttainmentPolicy(levelBounds: [55, 65, 75, 101]),
       const AttainmentPolicy(levelBounds: [-1, 65, 75, 85]),
       const AttainmentPolicy(levelBounds: [55, 65, 75, double.infinity]),
       const AttainmentPolicy(levelBounds: [55, 65, 75]),
@@ -75,7 +86,7 @@ void main() {
       () {
     const course =
         Course(id: 'course', code: 'CSE3200', title: 'Course', outcomes: [
-      CourseOutcome('CO1', 'CO1', ['PO1']),
+      CourseOutcome('CO1', 'CO1', ['PO(a)']),
       CourseOutcome('CO2', 'CO2', []),
       CourseOutcome('CO3', 'CO3', []),
       CourseOutcome('CO4', 'CO4', []),
@@ -102,7 +113,7 @@ void main() {
     final report = calculator.calculate(course, exam, [result]);
     expect(report.studentRows.single.outcomes, {'CO1': 1, 'CO2': 0, 'CO3': 0});
     expect(report.outcomes.map((score) => score.percent), [100, 0, 0, null]);
-    expect(report.poContribution['PO1'], 100);
+    expect(report.poContribution['PO(a)'], 100);
   });
   test('Report and spreadsheet include every roll and per-CO levels', () async {
     final repo = seededRepository()
@@ -110,14 +121,15 @@ void main() {
     final report =
         await loadExamReport(repo, sampleCourse, sampleOffering, sampleExam);
     final header = report.rows.indexWhere((row) => row.first == 'Roll no');
-    expect(report.rows[header], ['Roll no', 'CO1', 'CO2', 'CO3', 'CO4']);
+    expect(report.rows[header], ['Roll no', 'CO1']);
     expect(report.rows.sublist(header + 1, header + 4), [
-      ['1', '0', 'N/A', 'N/A', 'N/A'],
-      ['2', '1', 'N/A', 'N/A', 'N/A'],
-      ['10', '0', 'N/A', 'N/A', 'N/A'],
+      ['1', '0'],
+      ['2', '1'],
+      ['10', '0'],
     ]);
-    expect(report.rows, contains(equals(['CO1', '3', '1', '33.33', 'L0'])));
-    expect(report.rows, contains(equals(['PO1', '33.33', 'L0'])));
+    expect(report.rows,
+        contains(equals(['CO1', '3', '1', '33.33', 'Not attained'])));
+    expect(report.rows, contains(equals(['PO(a)', '33.33', 'Not attained'])));
     final excel = reportExcelXml(report.rows);
     expect(RegExp('<Worksheet ').allMatches(excel).length, 4);
     expect(excel, contains('<Worksheet ss:Name="Student CO attainment">'));
@@ -127,11 +139,42 @@ void main() {
     expect(excel, contains('<Data ss:Type="String">33.33</Data>'));
     expect(RegExp('<Row>').allMatches(excel).length, report.rows.length);
   });
-  test('PO contribution rows are ordered by PO number in reports and exports',
+  test('Worksheet and export use only configured COs even when CO1 is absent',
+      () async {
+    const course =
+        Course(id: 'course', code: 'CSE', title: 'Course', outcomes: [
+      CourseOutcome('CO2', '', []),
+      CourseOutcome('CO6', '', ['PO(l)']),
+      CourseOutcome('CO12', '', []),
+    ]);
+    const exam = Exam(
+        id: 'exam',
+        offeringId: 'offering',
+        name: 'Final',
+        requiredGroups: ['1-4'],
+        questions: [QuestionMapping('1', 'a', 'CO6', 10)]);
+    final repo = seededRepository()
+      ..courseRows[0] = course
+      ..examRows[0] = exam
+      ..resultRows.add(row('1', '5'));
+    final report = await loadExamReport(repo, course, sampleOffering, exam);
+    final header = report.rows.indexWhere((row) => row.first == 'Roll no');
+    expect(report.rows[header], ['Roll no', 'CO2', 'CO6', 'CO12']);
+    expect(report.rows[header + 1], ['1', 'N/A', '1', 'N/A']);
+    expect(report.attainment!.outcomes.map((outcome) => outcome.code),
+        course.outcomeCodes);
+    expect(report.attainment!.poContribution, {'PO(l)': 100});
+    final excel = reportExcelXml(report.rows);
+    expect(excel, contains('<Worksheet ss:Name="Student CO attainment">'));
+    expect(excel, contains('>CO6</Data>'));
+    expect(excel, isNot(contains('>CO1</Data>')));
+  });
+
+  test('PO contribution rows are ordered by letter in reports and exports',
       () async {
     const course =
         Course(id: 'course', code: 'CSE3200', title: 'Course', outcomes: [
-      CourseOutcome('CO1', 'CO1', ['PO12', 'PO2', 'PO10', 'PO1']),
+      CourseOutcome('CO1', 'CO1', ['PO(l)', 'PO(b)', 'PO(j)', 'PO(a)']),
     ]);
     final repo = seededRepository()
       ..courseRows[0] = course
@@ -139,16 +182,16 @@ void main() {
     final snapshot =
         await loadExamReport(repo, course, sampleOffering, sampleExam);
     expect(snapshot.attainment!.poContribution.keys,
-        ['PO1', 'PO2', 'PO10', 'PO12']);
+        ['PO(a)', 'PO(b)', 'PO(j)', 'PO(l)']);
     final poHeader = snapshot.rows.indexWhere((row) => row.first == 'PO');
     expect(snapshot.rows.skip(poHeader + 1).map((row) => row.first),
-        ['PO1', 'PO2', 'PO10', 'PO12']);
+        ['PO(a)', 'PO(b)', 'PO(j)', 'PO(l)']);
   });
   test('Excel export supports uneven metadata and outcome rows', () {
     final excel = reportExcelXml([
       ['Course', 'CSE3200 · Software Engineering'],
       ['CO', 'Eligible', 'Attained', 'Attainment %', 'Level'],
-      ['CO1', '2', '1', '50', 'L0'],
+      ['CO1', '2', '1', '50', 'Not attained'],
     ]);
     expect(excel, startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     expect(excel, contains('urn:schemas-microsoft-com:office:spreadsheet'));
@@ -163,10 +206,10 @@ void main() {
       ['Roll no', 'CO1', 'CO2', 'CO3', 'CO4'],
       ['001', '1', '0', 'N/A', '1'],
       ['CO', 'Eligible', 'Attained', 'Attainment %', 'Level'],
-      ['CO1', '1', '1', '100', 'L4'],
+      ['CO1', '1', '1', '100', 'Level 4'],
       ['Course PO contribution', 'Equal mean of linked CO percentages'],
       ['PO', 'Contribution %', 'Level'],
-      ['PO1', '100', 'L4'],
+      ['PO(a)', '100', 'Level 4'],
       ['Generated at (UTC)', '2026-11-27T12:00:00Z'],
     ]);
     final sheets = {
@@ -184,10 +227,10 @@ void main() {
     expect(sheets['Report details'], contains('Generated at (UTC)'));
     expect(sheets['Report details'], contains('CSE3200'));
     expect(sheets['Student CO attainment'], contains('>001</Data>'));
-    expect(sheets['Student CO attainment'], isNot(contains('>PO1</Data>')));
+    expect(sheets['Student CO attainment'], isNot(contains('>PO(a)</Data>')));
     expect(sheets['CO attainment'], contains('>Eligible</Data>'));
     expect(sheets['CO attainment'], isNot(contains('>001</Data>')));
-    expect(sheets['PO contributions'], contains('>PO1</Data>'));
+    expect(sheets['PO contributions'], contains('>PO(a)</Data>'));
     expect(sheets['PO contributions'], isNot(contains('Generated at (UTC)')));
     expect(RegExp('<Workbook ').allMatches(excel).length, 1);
     expect(RegExp('<Row>').allMatches(excel).length, 10);
@@ -199,7 +242,7 @@ void main() {
     expect(report.outcomes.single.eligible, 3);
     expect(report.outcomes.single.attained, 1);
     expect(report.studentRows.map((s) => s.outcomes['CO1']), [1, 0, 0]);
-    expect(report.poContribution['PO1'], closeTo(100 / 3, .0001));
+    expect(report.poContribution['PO(a)'], closeTo(100 / 3, .0001));
   });
   test('N/A marks count as zero toward the maximum marks', () {
     const exam = Exam(

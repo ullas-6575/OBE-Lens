@@ -9,15 +9,11 @@ import 'course_pages.dart';
 class Dashboard extends StatefulWidget {
   final WorkflowRepository repository;
   final bool isAdmin;
-  final bool enableTeacherPreview;
   final BaseOcrService? ocrService;
-  final Future<void> Function() signOut;
   const Dashboard(
       {super.key,
       required this.repository,
       required this.isAdmin,
-      required this.signOut,
-      this.enableTeacherPreview = false,
       this.ocrService});
   @override
   State<Dashboard> createState() => _DashboardState();
@@ -25,7 +21,6 @@ class Dashboard extends StatefulWidget {
 
 class _DashboardState extends State<Dashboard> {
   late Future<Json> _profile = widget.repository.profile();
-  bool _previewingTeacher = false;
 
   void _reloadProfile() => setState(() {
         _profile = widget.repository.profile();
@@ -58,8 +53,7 @@ class _DashboardState extends State<Dashboard> {
             ),
             const SizedBox(height: 16),
             FilledButton.tonal(
-                onPressed: _reloadProfile,
-                child: const Text('Check approval')),
+                onPressed: _reloadProfile, child: const Text('Check approval')),
           ],
         ),
       ),
@@ -72,7 +66,7 @@ class _DashboardState extends State<Dashboard> {
           _welcome(profile),
           ActionTile(
               'Manage courses',
-              'Create courses, set CO–PO links, and configure offerings',
+              'Create courses, set CO–PO links, and assign teachers',
               Icons.school,
               () => openPage(
                   context,
@@ -86,19 +80,13 @@ class _DashboardState extends State<Dashboard> {
               Icons.how_to_reg,
               () => openPage(
                   context, RegistrationsPage(repository: widget.repository))),
-          if (widget.enableTeacherPreview)
-            ActionTile(
-                'Preview teacher dashboard',
-                'Try the assigned-course workflow with local demo data',
-                Icons.school_outlined,
-                () => setState(() => _previewingTeacher = true)),
         ],
       );
 
-  Widget _teacherDashboard(Json profile, {bool demoPreview = false}) => Column(
+  Widget _teacherDashboard(Json profile) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _welcome(demoPreview ? {'full_name': 'Preview Teacher'} : profile),
+          _welcome(profile),
           ActionTile(
               'Assigned courses',
               'Map questions, scan marks with OCR, and view course results',
@@ -114,29 +102,7 @@ class _DashboardState extends State<Dashboard> {
 
   @override
   Widget build(BuildContext context) => WorkflowPage(
-          title: widget.isAdmin
-              ? _previewingTeacher
-                  ? 'Teacher dashboard preview'
-                  : 'Admin dashboard'
-              : 'Teacher dashboard',
-          actions: [
-            if (_previewingTeacher)
-              IconButton(
-                  tooltip: 'Return to admin dashboard',
-                  icon: const Icon(Icons.admin_panel_settings_outlined),
-                  onPressed: () => setState(() => _previewingTeacher = false))
-            else
-              IconButton(
-                  tooltip: 'Sign out',
-                  icon: const Icon(Icons.logout),
-                  onPressed: () async {
-                    try {
-                      await widget.signOut();
-                    } catch (e) {
-                      if (context.mounted) showError(context, e);
-                    }
-                  })
-          ],
+          title: widget.isAdmin ? 'Admin dashboard' : 'Teacher dashboard',
           children: [
             LoadView(
                 future: _profile,
@@ -146,9 +112,6 @@ class _DashboardState extends State<Dashboard> {
                       RegistrationStatus.of(profile) !=
                           RegistrationStatus.approved) {
                     return _registrationNotice(profile);
-                  }
-                  if (_previewingTeacher) {
-                    return _teacherDashboard(profile, demoPreview: true);
                   }
                   return widget.isAdmin
                       ? _adminDashboard(profile)

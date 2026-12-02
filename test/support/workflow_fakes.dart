@@ -74,10 +74,15 @@ class FakeWorkflowRepository implements WorkflowRepository {
   Future<List<Course>> courses() async => courseRows;
   @override
   Future<void> deleteCourse(String id) async {
-    if (offeringRows.any((offering) => offering.courseId == id)) {
-      throw StateError('Course has offerings.');
+    final offeringIds = offeringRows
+        .where((offering) => offering.courseId == id)
+        .map((offering) => offering.id)
+        .toSet();
+    if (examRows.any((exam) => offeringIds.contains(exam.offeringId))) {
+      throw StateError('Course has exams.');
     }
     courseRows.removeWhere((course) => course.id == id);
+    offeringRows.removeWhere((offering) => offering.courseId == id);
   }
 
   @override
@@ -86,24 +91,25 @@ class FakeWorkflowRepository implements WorkflowRepository {
       required String code,
       required String title,
       required List<CourseOutcome> outcomes,
-      required bool archived}) async {
+      required bool archived,
+      String year = '1',
+      String term = '1'}) async {
+    final courseId = id ?? 'course';
     courseRows.removeWhere((c) => c.id == id);
     courseRows.add(Course(
-        id: id ?? 'course',
+        id: courseId,
         code: code,
         title: title,
         outcomes: outcomes,
         archived: archived));
+    if (!offeringRows.any((offering) => offering.courseId == courseId)) {
+      offeringRows.add(Offering('offering', courseId, year, term));
+    }
   }
 
   @override
   Future<List<Offering>> offerings(String courseId) async =>
       offeringRows.where((o) => o.courseId == courseId).toList();
-  @override
-  Future<void> addOffering(String courseId, String year, String term) async {
-    offeringRows.add(Offering('offering', courseId, year, term));
-  }
-
   final assigned = <String>[];
   @override
   Future<List<String>> assignments(String offeringId) async => assigned;
@@ -198,7 +204,7 @@ const sampleCourse = Course(
     code: 'CSE3200',
     title: 'Software Engineering',
     outcomes: [
-      CourseOutcome('CO1', 'Apply engineering principles', ['PO1'])
+      CourseOutcome('CO1', 'Apply engineering principles', ['PO(a)'])
     ]);
 const sampleOffering = Offering('offering', 'course', '2026', 'Term 1');
 const sampleExam = Exam(

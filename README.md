@@ -56,10 +56,10 @@ Its objectives are to:
 
 - Email/password signup, login, email-confirmation handling, and password recovery through Supabase Auth.
 - Administrator approval or rejection of teacher registrations.
-- Courses with CO1–CO4, descriptions, and selectable PO links.
-- Academic-year/term offerings with multiple assigned teachers.
+- Courses with any number of COs, optional statements, and selectable PO(a)–PO(l) links.
+- A fixed year/term for each new course, with multiple assigned teachers.
 - Exam configuration: question parts, maximum marks, CO mappings, required groups, score thresholds, and attainment-level cutoffs.
-- Course archiving and deletion checks that protect existing offering data.
+- Course archiving and deletion checks that protect exam and result history.
 
 ### Capture and verification
 
@@ -94,7 +94,7 @@ The overall maximum covers three question slots per four-question group. If ques
 - **CO attainment %** = students achieving the CO ÷ eligible students assessed on that CO × 100.
 - **PO contribution %** = the equal mean of attainment percentages of linked, assessed COs. CO–PO links are unweighted.
 - Incomplete required groups are excluded from attainment. Invalid marks or unresolved four-answer choices block report export. Unassessed COs remain `N/A`, rather than becoming an artificial zero. Missing answer slots affect the overall grade; the calculator does not invent CO mappings for unanswered optional questions.
-- Default attainment bands are L0 ≤55%, L1 >55–65%, L2 >65–75%, L3 >75–85%, and L4 >85%. The exam can configure these cutoffs.
+- Default minimum attainment thresholds are Level 1 = 55%, Level 2 = 65%, Level 3 = 75%, and Level 4 = 85%. Below Level 1 is Not attained. The exam can configure these thresholds.
 - Result and attainment exports are **SpreadsheetML XML files with an `.xls` extension**, not `.xlsx`, PDF, or CSV. Attainment workbooks separate report details, student CO achievement, CO attainment, and PO contributions. Export rechecks report freshness.
 
 The calculation code is in [attainment.dart](lib/workflow/attainment.dart), [models.dart](lib/workflow/models.dart), and [grading.dart](lib/workflow/grading.dart).
@@ -221,14 +221,16 @@ cd CSE-3200
 
 1. Create or select a Supabase project you control. Obtain its project URL and client publishable key. Do not use a service-role/secret key in Flutter.
 2. Apply **all** files in [supabase/migrations](supabase/migrations) in filename order, starting with `20261013200000_create_results.sql`. For a new project, execute them in the Supabase SQL Editor in that order; for an existing project, apply only unapplied migrations. Do not blindly rerun the initial schema.
-3. In particular, include both recent behavior migrations:
+3. In particular, include these recent behavior migrations:
    - [Confirmed group replacement](supabase/migrations/20261127185331_confirm_question_group_replacement.sql).
    - [Automatic counting and three-question choice](supabase/migrations/20261127190719_teacher_selected_three_questions.sql).
+   - [Dynamic COs, optional statements, and PO(a)–PO(l) labels](supabase/migrations/20261202163716_dynamic_course_outcomes_and_lettered_pos.sql). This converts existing numeric PO links without changing CO definitions or exam mappings.
+   - [Admin assignment access and fixed course setup](supabase/migrations/20261202171406_admin_assignment_only_fixed_offerings.sql). Admins manage courses and assignments; only assigned approved teachers configure exams and save marks.
 4. Create the first administrator account through signup or Supabase Auth. In a **trusted SQL Editor session**, adapt the email in [promote_admin.sql](supabase/promote_admin.sql) and execute it. Sign out and back in to refresh the account's trusted app metadata.
 5. Configure Auth email delivery/confirmation and the redirect allowlist. Include `com.obelens.app://auth-callback/` for native password recovery and the actual web origin/return URL for browser recovery. The local `config.toml` example URLs do not configure your hosted project.
 6. After signing in as administrator, approve teachers through **Registrations** and assign them to offerings.
 
-Earlier migrations restrict mappings to CO1–CO4; existing mappings outside that range must be corrected before those migrations can run. The Docker stack does **not** start Supabase or apply migrations. Hosted schema state, email delivery, and administrator provisioning must be verified separately.
+The final CO migration allows any number of outcomes and blank statements. Earlier migrations normalize existing courses to CO1–CO4; apply all migrations in order and only once. The Docker stack does **not** start Supabase or apply migrations. Hosted schema state, email delivery, and administrator provisioning must be verified separately.
 
 ### 3. Shared fine-tuned inference model
 
@@ -464,8 +466,8 @@ Limits: Flutter accepts images up to **10 MiB**; the API caps request JSON at **
 
 ## Application usage
 
-1. **Administrator:** sign in, review **Registrations**, approve teachers, and open **Manage courses**. Set CO descriptions/PO links, add year/term offerings, and assign approved teachers.
-2. **Teacher:** open **Assigned courses**, select an offering, and create or configure an exam. Map the active parts of Q1–Q8 to CO1–CO4 and set maxima, required groups, and attainment thresholds.
+1. **Administrator:** sign in, review **Registrations**, approve teachers, and open **Manage courses**. Set CO descriptions/PO links and choose the fixed year/term when creating a course. Open the course and select **Assign teacher** to assign approved teachers. Admins cannot scan or configure exams.
+2. **Teacher:** open **Assigned courses** and select a course with its year/term to go directly to its exams. Create or configure an exam. Map the active parts of Q1–Q8 to the COs configured for that course and set maxima, required groups, and attainment thresholds.
 3. Open **Scan**, enter the student's roll number, and select the question group. Camera/gallery input opens **Adjust Table**; check corners and rotation, then continue.
 4. Review the extracted marks and any flags, then select **Verify & Submit**. Marks save automatically unless all four questions have answers; in that case, choose three on the submission summary and save. A duplicate group requires a replacement decision; a failed save retains the reviewed work for retry.
 5. After saving a part, a popup offers **Done** or **Scan other part** when another required part remains. **Done** returns to the exam page, where **Scan** asks for the next student's roll number. **Scan other part** opens the remaining group for the same student. After both parts are saved, the popup offers **Done** only. Different groups fill the same student worksheet row.
@@ -480,7 +482,7 @@ To inspect the workflow without configuring Supabase:
 flutter run -d linux --dart-define=OBELENS_LOCAL_PREVIEW=true
 ```
 
-Use `-d chrome` for browser UI preview. This mode supplies in-memory accounts/course data and resets on restart. It still uses the normal OCR service if you scan; it is not an offline OCR mock.
+Use `-d chrome` for browser UI preview. This mode opens the administrator workflow with in-memory course and assignment data and resets on restart. Scanning and exam configuration require an assigned teacher account in the normal app.
 
 The repository includes the [app icon](assets/branding/obe_lens_icon.png). Upload your own table photograph to scan. Automated checks generate synthetic table images; no handwritten sample sheet is bundled.
 
@@ -566,6 +568,7 @@ Before public deployment:
 
 - Supabase Auth owns login and recovery. Administrator authorization uses trusted `app_metadata`, not user-editable metadata.
 - New teacher profiles await approval. Database access is limited to administrators or approved teachers assigned to the relevant offering; unassigned legacy results remain owner-scoped.
+- Admins manage course definitions, registrations and teacher assignments. Exam configuration and mark saves require an approved, assigned teacher account; admins are explicitly denied these writes.
 - RLS remains enabled. Direct result updates are revoked; the private save operation checks identity, approval, offering access, complete grid shape, marks, maxima, archive state, and revisions.
 - Submission UUIDs support safe retries; group uniqueness and transaction locks protect simultaneous uploads. The server computes counted totals instead of trusting client totals.
 - Uploaded sheets/crops are processed in memory by the HTTP API. Optional image-check scripts explicitly write local output files; those files are ignored.

@@ -25,9 +25,10 @@ abstract interface class WorkflowRepository {
       required String code,
       required String title,
       required List<CourseOutcome> outcomes,
-      required bool archived});
+      required bool archived,
+      String year = '1',
+      String term = '1'});
   Future<List<Offering>> offerings(String courseId);
-  Future<void> addOffering(String courseId, String year, String term);
   Future<List<String>> assignments(String offeringId);
   Future<void> assign(String offeringId, String teacherId, bool assigned);
   Future<List<Exam>> exams(String offeringId);
@@ -87,15 +88,11 @@ class SupabaseWorkflowRepository implements WorkflowRepository {
   @override
   Future<void> deleteCourse(String id) async {
     try {
-      final rows =
-          await client.from('courses').delete().eq('id', id).select('id');
-      if (rows.isEmpty) {
-        throw StateError('Course not found or deletion is not allowed.');
-      }
+      await client.rpc('delete_unused_course', params: {'p_course_id': id});
     } on PostgrestException catch (error) {
       if (error.code == '23503') {
         throw StateError(
-            'This course has offerings and cannot be deleted while they exist.');
+            'This course has exams and cannot be deleted while they exist.');
       }
       rethrow;
     }
@@ -107,18 +104,18 @@ class SupabaseWorkflowRepository implements WorkflowRepository {
       required String code,
       required String title,
       required List<CourseOutcome> outcomes,
-      required bool archived}) async {
-    final data = {
-      'code': code.trim(),
-      'title': title.trim(),
-      'archived': archived,
-      'outcomes': outcomes.map((c) => c.toJson()).toList()
-    };
-    if (id == null) {
-      await client.from('courses').insert(data);
-    } else {
-      await client.from('courses').update(data).eq('id', id);
-    }
+      required bool archived,
+      String year = '1',
+      String term = '1'}) async {
+    await client.rpc('save_course_configuration', params: {
+      'p_course_id': id,
+      'p_code': code.trim(),
+      'p_title': title.trim(),
+      'p_archived': archived,
+      'p_outcomes': outcomes.map((c) => c.toJson()).toList(),
+      'p_year': year,
+      'p_term': term,
+    });
   }
 
   @override
@@ -129,15 +126,6 @@ class SupabaseWorkflowRepository implements WorkflowRepository {
           .order('academic_year', ascending: false))
       .map(Offering.fromJson)
       .toList();
-  @override
-  Future<void> addOffering(String courseId, String year, String term) async {
-    await client.from('offerings').insert({
-      'course_id': courseId,
-      'academic_year': year.trim(),
-      'term': term.trim()
-    });
-  }
-
   @override
   Future<List<String>> assignments(String offeringId) async => (await client
           .from('teaching_assignments')

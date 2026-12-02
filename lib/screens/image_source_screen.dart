@@ -2,6 +2,7 @@ import '../models/scan_workflow.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/ocr_service.dart';
+import '../widgets/logout_button.dart';
 import 'table_crop_screen.dart';
 
 class ImageSourceScreen extends StatefulWidget {
@@ -84,6 +85,7 @@ class _ImageSourceScreenState extends State<ImageSourceScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const [LogoutButton()],
         title: const Text(
           'OBE-Lens',
           style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: -0.3),
