@@ -367,12 +367,14 @@ class ExamResultsPage extends StatefulWidget {
   final Course course;
   final Offering offering;
   final Exam exam;
+  final bool isAdmin;
   const ExamResultsPage(
       {super.key,
       required this.repository,
       required this.course,
       required this.offering,
-      required this.exam});
+      required this.exam,
+      this.isAdmin = false});
   @override
   State<ExamResultsPage> createState() => _ExamResultsPageState();
 }
@@ -403,6 +405,30 @@ class _ExamResultsPageState extends State<ExamResultsPage> {
       if (mounted) showError(context, error);
     } finally {
       if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _deleteStudent(String rollNo) async {
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: Text('Delete results for $rollNo?'),
+                content: const Text(
+                    'All saved question groups for this student will be deleted.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Delete results')),
+                ]));
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.repository.deleteStudentResults(widget.exam.id, rollNo);
+      if (mounted) _reload();
+    } catch (e) {
+      if (mounted) showError(context, e);
     }
   }
 
@@ -446,17 +472,22 @@ class _ExamResultsPageState extends State<ExamResultsPage> {
                 WorksheetGrid(
                     rows: worksheet,
                     headerRow: true,
-                    onRowTap: (index) async {
-                      final roll = worksheet[index + 1].first;
-                      await openPage(
-                          context,
-                          StudentResultPage(
-                              repository: widget.repository,
-                              scan: ScanContext(widget.course, widget.offering,
-                                  widget.exam, roll),
-                              results: students[roll]!));
-                      if (mounted) _reload();
-                    }),
+                    onRowDelete: widget.isAdmin || widget.course.archived
+                        ? null
+                        : (index) => _deleteStudent(worksheet[index + 1].first),
+                    onRowTap: widget.isAdmin
+                        ? null
+                        : (index) async {
+                            final roll = worksheet[index + 1].first;
+                            await openPage(
+                                context,
+                                StudentResultPage(
+                                    repository: widget.repository,
+                                    scan: ScanContext(widget.course,
+                                        widget.offering, widget.exam, roll),
+                                    results: students[roll]!));
+                            if (mounted) _reload();
+                          }),
               ]);
             })
       ]);

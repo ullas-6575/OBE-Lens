@@ -132,8 +132,21 @@ class FakeWorkflowRepository implements WorkflowRepository {
   }
 
   @override
+  Future<void> deleteExam(String examId) async {
+    examRows.removeWhere((exam) => exam.id == examId);
+    resultRows.removeWhere((result) => result['exam_id'] == examId);
+  }
+
+  @override
   Future<List<Json>> results(String examId) async =>
       resultRows.where((r) => r['exam_id'] == examId).toList();
+
+  @override
+  Future<void> deleteStudentResults(String examId, String rollNo) async {
+    resultRows.removeWhere(
+        (result) => result['exam_id'] == examId && result['roll_no'] == rollNo);
+  }
+
   @override
   Future<void> saveMarks(ScanContext context, String submissionId, String group,
       Map<String, Map<String, String>> marks,

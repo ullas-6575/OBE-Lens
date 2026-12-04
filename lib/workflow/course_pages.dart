@@ -4,6 +4,8 @@ import 'models.dart';
 import 'repository.dart';
 import 'ui.dart';
 import 'exam_pages.dart';
+import 'report_page.dart';
+import 'scan_pages.dart';
 
 class CourseListPage extends StatefulWidget {
   final WorkflowRepository repository;
@@ -20,6 +22,7 @@ class CourseListPage extends StatefulWidget {
 
 class _CourseListPageState extends State<CourseListPage> {
   late Future<List<(Course, Offering?)>> _courses = _loadCourses();
+  final _search = TextEditingController();
 
   Future<List<(Course, Offering?)>> _loadCourses() async {
     final courses = await widget.repository.courses();
@@ -35,10 +38,24 @@ class _CourseListPageState extends State<CourseListPage> {
   void _reload() => setState(() {
         _courses = _loadCourses();
       });
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => WorkflowPage(
           title: widget.isAdmin ? 'Manage courses' : 'Assigned courses',
           children: [
+            if (widget.isAdmin)
+              TextField(
+                  controller: _search,
+                  decoration: const InputDecoration(
+                      labelText: 'Search by course ID',
+                      prefixIcon: Icon(Icons.search)),
+                  onChanged: (_) => setState(() {})),
             if (widget.isAdmin)
               FilledButton.icon(
                   icon: const Icon(Icons.add),
@@ -51,35 +68,43 @@ class _CourseListPageState extends State<CourseListPage> {
             LoadView(
                 future: _courses,
                 retry: _reload,
-                builder: (courses) => Column(children: [
-                      if (courses.isEmpty)
-                        const Text(
-                            'No courses available. An admin must create a course and assign a teacher.'),
-                      for (final (course, offering) in courses)
-                        ActionTile(
-                            '${course.code} · ${course.title}',
-                            offering?.label ??
-                                (course.archived
-                                    ? 'Archived · historical results'
-                                    : '${course.outcomes.length} course outcomes'),
-                            Icons.menu_book, () async {
-                          await openPage(
-                              context,
-                              offering != null
-                                  ? OfferingPage(
-                                      repository: widget.repository,
-                                      course: course,
-                                      offering: offering,
-                                      isAdmin: widget.isAdmin,
-                                      ocrService: widget.ocrService)
-                                  : CoursePage(
-                                      repository: widget.repository,
-                                      course: course,
-                                      isAdmin: widget.isAdmin,
-                                      ocrService: widget.ocrService));
-                          if (mounted) _reload();
-                        }),
-                    ]))
+                builder: (courses) {
+                  final query = _search.text.trim().toLowerCase();
+                  final visible = courses.where((entry) {
+                    if (query.isEmpty) return true;
+                    final course = entry.$1;
+                    return course.code.toLowerCase().contains(query) ||
+                        course.id.toLowerCase().contains(query) ||
+                        course.title.toLowerCase().contains(query);
+                  }).toList();
+                  return Column(children: [
+                    if (visible.isEmpty) const Text('No matching courses.'),
+                    for (final (course, offering) in visible)
+                      ActionTile(
+                          '${course.code} · ${course.title}',
+                          offering?.label ??
+                              (course.archived
+                                  ? 'Archived · historical results'
+                                  : '${course.outcomes.length} course outcomes'),
+                          Icons.menu_book, () async {
+                        await openPage(
+                            context,
+                            offering != null
+                                ? OfferingPage(
+                                    repository: widget.repository,
+                                    course: course,
+                                    offering: offering,
+                                    isAdmin: widget.isAdmin,
+                                    ocrService: widget.ocrService)
+                                : CoursePage(
+                                    repository: widget.repository,
+                                    course: course,
+                                    isAdmin: widget.isAdmin,
+                                    ocrService: widget.ocrService));
+                        if (mounted) _reload();
+                      }),
+                  ]);
+                })
           ]);
 }
 
@@ -335,18 +360,30 @@ class _CoursePageState extends State<CoursePage> {
                     for (final offering in offerings)
                       Padding(
                           padding: const EdgeInsets.only(bottom: 12),
-                          child: FilledButton.icon(
-                              icon: const Icon(Icons.person_add),
-                              label: Text(offerings.length == 1
-                                  ? 'Assign teacher'
-                                  : 'Assign teacher · ${offering.label}'),
-                              onPressed: _busy
-                                  ? null
-                                  : () => openPage(
-                                      context,
-                                      AssignmentPage(
-                                          repository: widget.repository,
-                                          offering: offering)))),
+                          child: Column(children: [
+                            FilledButton.icon(
+                                icon: const Icon(Icons.person_add),
+                                label: Text(offerings.length == 1
+                                    ? 'Assign teacher'
+                                    : 'Assign teacher · ${offering.label}'),
+                                onPressed: _busy
+                                    ? null
+                                    : () => openPage(
+                                        context,
+                                        AssignmentPage(
+                                            repository: widget.repository,
+                                            offering: offering))),
+                            OutlinedButton.icon(
+                                icon: const Icon(Icons.list_alt),
+                                label: Text('View exams · ${offering.label}'),
+                                onPressed: () => openPage(
+                                    context,
+                                    OfferingPage(
+                                        repository: widget.repository,
+                                        course: _course,
+                                        offering: offering,
+                                        isAdmin: true))),
+                          ])),
                   ])),
       ]);
 }
@@ -373,11 +410,58 @@ class _OfferingPageState extends State<OfferingPage> {
   void _reload() => setState(() {
         _exams = widget.repository.exams(widget.offering.id);
       });
+
+  Widget _adminPage(BuildContext context) => WorkflowPage(
+          title: '${widget.course.code} · ${widget.offering.label}',
+          children: [
+            LoadView(
+                future: _exams,
+                retry: _reload,
+                builder: (exams) => Column(children: [
+                      if (exams.isEmpty)
+                        const Text('No exams for this offering.'),
+                      for (final exam in exams)
+                        Card(
+                            child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(exam.name,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium),
+                                      ActionTile(
+                                          'View results',
+                                          'Student marks and exam summary',
+                                          Icons.table_rows,
+                                          () => openPage(
+                                              context,
+                                              ExamResultsPage(
+                                                  repository: widget.repository,
+                                                  course: widget.course,
+                                                  offering: widget.offering,
+                                                  exam: exam,
+                                                  isAdmin: true))),
+                                      ActionTile(
+                                          'View attainment',
+                                          'CO attainment levels and PO contribution',
+                                          Icons.analytics,
+                                          () => openPage(
+                                              context,
+                                              ReportPage(
+                                                  repository: widget.repository,
+                                                  course: widget.course,
+                                                  offering: widget.offering,
+                                                  exam: exam))),
+                                    ])))
+                    ]))
+          ]);
+
   @override
   Widget build(BuildContext context) => widget.isAdmin
-      ? WorkflowPage(title: widget.course.code, children: const [
-          Text('Only assigned teachers can configure exams and scan marks.'),
-        ])
+      ? _adminPage(context)
       : WorkflowPage(
           title: '${widget.course.code} · ${widget.offering.label}',
           children: [

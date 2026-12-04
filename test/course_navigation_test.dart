@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:my_app/workflow/course_pages.dart';
 import 'package:my_app/workflow/exam_pages.dart';
 import 'package:my_app/workflow/models.dart';
+import 'package:my_app/workflow/report_page.dart';
+import 'package:my_app/workflow/scan_pages.dart';
 import 'support/workflow_fakes.dart';
 
 void main() {
@@ -30,18 +32,106 @@ void main() {
     expect(repo.examRows, [sampleExam]);
   });
 
-  testWidgets('Admin cannot enter an offering exam page', (tester) async {
+  testWidgets(
+      'Admin can view exam results and attainment without editing or deleting',
+      (tester) async {
+    final repo = seededRepository()
+      ..resultRows.add({
+        'id': 'r1',
+        'exam_id': sampleExam.id,
+        'roll_no': '2107001',
+        'table_type': '1-4',
+        'marks': {
+          '1': {'a': '8', 'b': 'N/A', 'c': 'N/A', 'd': 'N/A', 'e': 'N/A', 'f': 'N/A', 'g': 'N/A'},
+        },
+        'selected_questions': ['1'],
+        'grand_total': 8,
+        'revision': 1,
+      });
     await tester.pumpWidget(MaterialApp(
         home: OfferingPage(
-            repository: seededRepository(),
+            repository: repo,
             course: sampleCourse,
             offering: sampleOffering,
             isAdmin: true)));
     await tester.pumpAndSettle();
     expect(find.text('Add exam'), findsNothing);
-    expect(find.text('Final'), findsNothing);
     expect(find.text('Scan'), findsNothing);
-    expect(find.textContaining('Only assigned teachers'), findsOneWidget);
+    expect(find.text('Final'), findsOneWidget);
+    expect(find.text('View results'), findsOneWidget);
+    expect(find.text('View attainment'), findsOneWidget);
+
+    await tester.tap(find.text('View results'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ExamResultsPage), findsOneWidget);
+    expect(find.text('2107001'), findsOneWidget);
+    expect(find.byTooltip('Delete student results'), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View attainment'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReportPage), findsOneWidget);
+  });
+
+  testWidgets('Admin can search courses by course ID', (tester) async {
+    final repo = seededRepository()
+      ..courseRows.add(const Course(
+          id: 'c2', code: 'CSE 3109', title: 'Database Systems'));
+    await tester.pumpWidget(
+        MaterialApp(home: CourseListPage(repository: repo, isAdmin: true)));
+    await tester.pumpAndSettle();
+    expect(find.text('CSE3200 · Software Engineering'), findsOneWidget);
+    expect(find.text('CSE 3109 · Database Systems'), findsOneWidget);
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Search by course ID'), '3109');
+    await tester.pumpAndSettle();
+    expect(find.text('CSE3200 · Software Engineering'), findsNothing);
+    expect(find.text('CSE 3109 · Database Systems'), findsOneWidget);
+  });
+
+  testWidgets('Teacher can delete an exam and a student result row',
+      (tester) async {
+    final repo = seededRepository()
+      ..resultRows.add({
+        'id': 'r1',
+        'exam_id': sampleExam.id,
+        'roll_no': '2107001',
+        'table_type': '1-4',
+        'marks': {
+          '1': {'a': '8', 'b': 'N/A', 'c': 'N/A', 'd': 'N/A', 'e': 'N/A', 'f': 'N/A', 'g': 'N/A'},
+        },
+        'selected_questions': ['1'],
+        'grand_total': 8,
+        'revision': 1,
+      });
+    await tester.pumpWidget(MaterialApp(
+        home: ExamResultsPage(
+            repository: repo,
+            course: sampleCourse,
+            offering: sampleOffering,
+            exam: sampleExam)));
+    await tester.pumpAndSettle();
+    expect(find.text('2107001'), findsOneWidget);
+    await tester.tap(find.byTooltip('Delete student results'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete results'));
+    await tester.pumpAndSettle();
+    expect(repo.resultRows, isEmpty);
+    expect(find.text('No saved results for this exam.'), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(
+        home: ExamPage(
+            repository: repo,
+            course: sampleCourse,
+            offering: sampleOffering,
+            exam: sampleExam)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete exam'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete exam'));
+    await tester.pumpAndSettle();
+    expect(repo.examRows, isEmpty);
   });
 
   test('Course saves keep the existing fixed offering', () async {

@@ -206,10 +206,22 @@ class LocalPreviewWorkflowRepository implements WorkflowRepository {
   }
 
   @override
+  Future<void> deleteExam(String examId) async {
+    _exams.removeWhere((exam) => exam.id == examId);
+    _results.removeWhere((result) => result['exam_id'] == examId);
+  }
+
+  @override
   Future<List<Json>> results(String examId) async => _results
       .where((result) => result['exam_id'] == examId)
       .map((result) => Map<String, dynamic>.from(result))
       .toList(growable: false);
+
+  @override
+  Future<void> deleteStudentResults(String examId, String rollNo) async {
+    _results.removeWhere((result) =>
+        result['exam_id'] == examId && result['roll_no'] == rollNo);
+  }
 
   @override
   Future<void> saveMarks(ScanContext context, String submissionId, String group,
