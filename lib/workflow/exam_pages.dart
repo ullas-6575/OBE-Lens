@@ -26,6 +26,31 @@ class ExamPage extends StatefulWidget {
 
 class _ExamPageState extends State<ExamPage> {
   late Exam _exam = widget.exam;
+
+  Future<void> _deleteExam() async {
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('Delete exam?'),
+                content: const Text(
+                    'This permanently deletes the exam and all saved student results.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Delete exam')),
+                ]));
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.repository.deleteExam(_exam.id);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) =>
       WorkflowPage(title: '${widget.course.code} · ${_exam.name}', children: [
@@ -92,6 +117,11 @@ class _ExamPageState extends State<ExamPage> {
                     course: widget.course,
                     offering: widget.offering,
                     exam: _exam))),
+        if (!widget.course.archived)
+          OutlinedButton.icon(
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Delete exam'),
+              onPressed: _deleteExam)
       ]);
 }
 

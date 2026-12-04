@@ -33,7 +33,9 @@ abstract interface class WorkflowRepository {
   Future<void> assign(String offeringId, String teacherId, bool assigned);
   Future<List<Exam>> exams(String offeringId);
   Future<void> saveExam(Exam exam);
+  Future<void> deleteExam(String examId);
   Future<List<Json>> results(String examId);
+  Future<void> deleteStudentResults(String examId, String rollNo);
   Future<void> saveMarks(ScanContext context, String submissionId, String group,
       Map<String, Map<String, String>> marks,
       {Json? previous, List<String>? selectedQuestions});
@@ -183,6 +185,11 @@ class SupabaseWorkflowRepository implements WorkflowRepository {
   }
 
   @override
+  Future<void> deleteExam(String examId) async {
+    await client.rpc('delete_exam', params: {'p_exam_id': examId});
+  }
+
+  @override
   Future<List<Json>> results(String examId) async {
     // Page explicitly: PostgREST's default row cap must not truncate reports.
     final rows = <Json>[];
@@ -196,6 +203,14 @@ class SupabaseWorkflowRepository implements WorkflowRepository {
       rows.addAll(page);
       if (page.length < 500) return rows;
     }
+  }
+
+  @override
+  Future<void> deleteStudentResults(String examId, String rollNo) async {
+    await client.rpc('delete_exam_student_results', params: {
+      'p_exam_id': examId,
+      'p_roll_no': rollNo.trim(),
+    });
   }
 
   @override

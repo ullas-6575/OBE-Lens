@@ -12,12 +12,14 @@ class WorksheetGrid extends StatelessWidget {
   final List<List<String>> rows;
   final bool headerRow, keyValue;
   final ValueChanged<int>? onRowTap;
+  final ValueChanged<int>? onRowDelete;
   const WorksheetGrid(
       {super.key,
       required this.rows,
       this.headerRow = false,
       this.keyValue = false,
-      this.onRowTap});
+      this.onRowTap,
+      this.onRowDelete});
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +52,7 @@ class WorksheetGrid extends StatelessWidget {
       42,
       for (var index = 0; index < columnCount; index++)
         index < dataWidths.length ? dataWidths[index] : 120,
+      if (onRowDelete != null) 64,
     ];
     final dataRows = <List<String>>[
       [
@@ -141,6 +144,34 @@ class WorksheetGrid extends StatelessWidget {
                                                     fontWeight: rowIndex == 0 || (headerRow && rowIndex == 1) || (keyValue && columnIndex == 0) ? FontWeight.w600 : FontWeight.normal)))));
                               }),
                             ],
+                            if (onRowDelete != null)
+                              Container(
+                                  constraints:
+                                      const BoxConstraints(minHeight: 38),
+                                  color: rowIndex == 0
+                                      ? const Color(0xFFE8EEE9)
+                                      : headerRow && rowIndex == 1
+                                          ? const Color(0xFFE4F0E8)
+                                          : (rowIndex.isEven
+                                              ? const Color(0xFFFAFCFA)
+                                              : Colors.white),
+                                  alignment: Alignment.center,
+                                  child: rowIndex <= (headerRow ? 1 : 0)
+                                      ? Text(
+                                          headerRow && rowIndex == 1
+                                              ? 'Action'
+                                              : '',
+                                          style: const TextStyle(
+                                              color: Color(0xFF26352C),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600))
+                                      : IconButton(
+                                          tooltip: 'Delete student results',
+                                          icon:
+                                              const Icon(Icons.delete_outline),
+                                          onPressed: () => onRowDelete!(
+                                              rowIndex -
+                                                  (headerRow ? 2 : 1)))),
                           ]),
                       ])));
         }));
