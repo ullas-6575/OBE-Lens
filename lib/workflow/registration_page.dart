@@ -26,11 +26,16 @@ class _RegistrationsPageState extends State<RegistrationsPage> {
   }
 
   Future<void> _decide(Json account, RegistrationStatus status) async {
+    final suspending =
+        RegistrationStatus.of(account) == RegistrationStatus.approved &&
+            status == RegistrationStatus.rejected;
     if (status == RegistrationStatus.rejected) {
       final confirmed = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-                  title: const Text('Reject registration?'),
+                  title: Text(suspending
+                      ? 'Suspend account?'
+                      : 'Reject registration?'),
                   content: Text(
                       '${_name(account)} will be blocked until an administrator approves them.'),
                   actions: [
@@ -39,7 +44,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> {
                         child: const Text('Cancel')),
                     FilledButton(
                         onPressed: () => Navigator.pop(dialogContext, true),
-                        child: const Text('Reject')),
+                        child: Text(suspending ? 'Suspend' : 'Reject')),
                   ]));
       if (confirmed != true || !mounted) return;
     }
@@ -53,7 +58,9 @@ class _RegistrationsPageState extends State<RegistrationsPage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(status == RegistrationStatus.approved
               ? '${_name(account)} approved.'
-              : '${_name(account)} rejected.')));
+              : suspending
+                  ? '${_name(account)} suspended.'
+                  : '${_name(account)} rejected.')));
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -188,7 +195,7 @@ class _RegistrationsPageState extends State<RegistrationsPage> {
                   approved
                       ? RegistrationStatus.rejected
                       : RegistrationStatus.approved),
-          child: Text(approved ? 'Reject' : 'Approve'),
+          child: Text(approved ? 'Suspend' : 'Approve'),
         ),
       ),
     );

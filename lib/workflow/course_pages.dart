@@ -123,7 +123,6 @@ class _CourseEditorState extends State<CourseEditor> {
   late final List<CourseOutcome> _outcomes = [...?widget.course?.outcomes];
   late final bool _archived = widget.course?.archived ?? false;
   bool _busy = false;
-  String _year = '1', _term = '1';
 
   void _addOutcome() {
     final nextNumber = _outcomes.fold<int>(0, (largest, outcome) {
@@ -150,9 +149,7 @@ class _CourseEditorState extends State<CourseEditor> {
           code: _code.text,
           title: _title.text,
           outcomes: _outcomes,
-          archived: _archived,
-          year: _year,
-          term: _term);
+          archived: _archived);
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) showError(context, e);
@@ -175,28 +172,6 @@ class _CourseEditorState extends State<CourseEditor> {
                   controller: _title,
                   decoration: const InputDecoration(labelText: 'Course title'),
                   validator: (v) => v!.trim().isEmpty ? 'Required' : null),
-              if (widget.course == null) ...[
-                DropdownButtonFormField<String>(
-                    value: _year,
-                    decoration: const InputDecoration(labelText: 'Year'),
-                    items: [
-                      for (var year = 1; year <= 4; year++)
-                        DropdownMenuItem(value: '$year', child: Text('$year'))
-                    ],
-                    onChanged: _busy
-                        ? null
-                        : (value) => setState(() => _year = value!)),
-                DropdownButtonFormField<String>(
-                    value: _term,
-                    decoration: const InputDecoration(labelText: 'Term'),
-                    items: [
-                      for (var term = 1; term <= 2; term++)
-                        DropdownMenuItem(value: '$term', child: Text('$term'))
-                    ],
-                    onChanged: _busy
-                        ? null
-                        : (value) => setState(() => _term = value!)),
-              ],
             ])),
         Text('Course outcomes and CO–PO mapping',
             style: Theme.of(context).textTheme.titleLarge),
