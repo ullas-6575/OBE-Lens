@@ -1,216 +1,242 @@
 # OBE-Lens
 
-<img src="assets/branding/obe_lens_icon.png" alt="OBE-Lens app icon" width="88">
+<p align="left">
+  <img src="assets/branding/obe_lens_icon.png" alt="OBE-Lens app icon" width="88">
+</p>
 
-**Handwritten marksheet capture, shared marking, and CO–PO attainment reporting.**
+**Handwritten marksheet capture, shared marking, and CO–PO attainment reporting for Outcome-Based Education (OBE).**
 
 [![CI](https://github.com/ullas-6575/CSE-3200/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ullas-6575/CSE-3200/actions/workflows/ci.yml)
 ![Flutter](https://img.shields.io/badge/Flutter-3.24.0-02569B?logo=flutter)
 ![Dart](https://img.shields.io/badge/Dart-%3E%3D3.5.0-0175C2?logo=dart)
 ![Backend](https://img.shields.io/badge/Backend-Supabase%20%2B%20Python-3ECF8E)
+![Version](https://img.shields.io/badge/Version-1.0.0%2B1-informational)
 
-OBE-Lens helps teachers turn photographs of handwritten exam marks into reviewed, course-linked results. It connects course outcomes (COs), program outcomes (POs), exam question mappings, student marks, attainment calculations, and spreadsheet reports in one Flutter application.
+OBE-Lens helps university instructors convert photographs of handwritten exam marksheets into verified, course-linked results. It connects Course Outcomes (COs), Program Outcomes (POs), exam question mappings, student marks, attainment calculations, and Excel-compatible spreadsheet exports in a single Flutter application across Android, Linux, Windows, and Web.
 
-Administrators manage registrations and course access. Assigned teachers configure exams, scan their question groups, verify OCR output, and calculate attainment. Students are identified by roll number in results; there is no student login role.
+- **Administrators** approve, reject, or suspend teacher registrations, search and configure courses with CO–PO mappings, assign teachers, and inspect exam results and attainment reports (read-only).
+- **Assigned teachers** configure exams, scan handwritten marksheets for their question groups, verify OCR output cell by cell, manage student results, compute CO–PO attainment, and export `.xls` reports.
+- **Students** are tracked by roll number inside exam worksheets; there is no student login role.
 
-## Contents
+---
 
-- [Overview and objectives](#overview-and-objectives)
-- [Features and marking rules](#features-and-marking-rules)
-- [Technology stack](#technology-stack)
-- [System architecture](#system-architecture)
-- [Project structure](#project-structure)
-- [Prerequisites](#prerequisites)
-- [Installation and database setup](#installation-and-database-setup)
-- [Run with local development tools](#run-with-local-development-tools)
-- [Run on a PC with Docker](#run-on-a-pc-with-docker)
-- [Configuration reference](#configuration-reference)
-- [Database design](#database-design)
+## Table of Contents
+
+- [Features](#features)
+- [System Architecture](#system-architecture)
+- [Visual Walkthrough & Usage](#visual-walkthrough--usage)
+- [Requirements](#requirements)
+- [Installation & Setup](#installation--setup)
+- [Usage Examples](#usage-examples)
+- [Configuration](#configuration)
+- [Technology Stack](#technology-stack)
+- [Project Structure](#project-structure)
+- [Database Design](#database-design)
 - [OCR HTTP API](#ocr-http-api)
-- [Application usage](#application-usage)
-- [Local preview](#local-preview)
-- [Testing](#testing)
-- [CI pipeline](#ci-pipeline)
-- [Build and deployment](#build-and-deployment)
+- [Testing & CI](#testing--ci)
+- [Build & Deployment](#build--deployment)
 - [Security](#security)
 - [Troubleshooting](#troubleshooting)
-- [Known limitations and suggested improvements](#known-limitations-and-suggested-improvements)
-- [Contributing and contributors](#contributing-and-contributors)
-- [License and acknowledgements](#license-and-acknowledgements)
+- [Known Limitations](#known-limitations)
+- [Contributing & Contributors](#contributing--contributors)
+- [License & Acknowledgements](#license--acknowledgements)
 
-## Overview and objectives
+---
 
-The project addresses the manual work between recording exam marks and producing outcome-based education reports. OCR proposes values; the teacher remains responsible for reviewing and submitting the marks.
+## Features
 
-Its objectives are to:
+### Account & Course Management
+- **Supabase Auth lifecycle:** Email/password signup, login, email-confirmation handling, and password recovery.
+- **Registration moderation:** Administrators can **Approve** or **Reject** pending accounts, **Suspend** approved accounts, or re-approve previously rejected/suspended users.
+- **Course & CO–PO configuration:** Search courses by course ID, define any number of dynamic Course Outcomes (`CO1`, `CO2`, …) with optional statements, and map them to Program Outcomes `PO(a)`–`PO(l)`.
+- **Safe deletion & archiving:** Courses with exam or result history are protected from deletion; admins can assign multiple approved teachers and view exam results and attainment read-only.
 
-- Capture a consistent marks rubric from camera or uploaded photographs.
-- Keep marks linked to the correct course offering, exam, student, and question group.
-- Let multiple assigned teachers contribute to the same student's result without silent overwrites.
-- Apply explicit question-selection and attainment rules consistently.
-- Produce inspectable student worksheets and CO–PO reports.
+### Exam Setup, Capture & OCR Verification
+- **Exam configuration:** Define active question parts across **Q1–Q4** and **Q5–Q8** (parts **a–g**, 28 cells per scan), per-part maximum marks, CO mappings, required question groups, score thresholds, and attainment-level cutoffs.
+- **Automatic OpenCV table detection & adjustment:** OpenCV automatically detects the marksheet table corners using illumination-normalized contour/line detection and Hough deskew recovery; the teacher can optionally adjust the four corners, rotate in 90° steps, reset, or rescan before perspective correction and grid-based straightening.
+- **Cross-platform OCR inference:** On-device ONNX Runtime recognition on Android; Python OpenCV + PaddleOCR HTTP API for Linux, Windows, and Web.
+- **Digit-only human-in-the-loop verification:** Recognizes English digits (`0–9`) as one- or two-digit integers (preserving leading zeroes) and marks blank/unrecognized cells as `N/A`. Displays cell crop evidence, raw OCR text, confidence scores, and max-mark validation alerts.
+- **Exam & row management:** Assigned teachers can delete an exam or delete an individual student's result row directly from the results worksheet (blocked on archived courses).
+- **Inference only:** No training, fine-tuning, dataset collection, or automatic model-weight downloads.
 
-## Features and marking rules
+### Shared Marking & Question Selection Rules
+The database stores one group result per `(exam_id, roll_no, table_type)`. The results worksheet merges **Q1–Q4** and **Q5–Q8** into a single student row.
 
-### Accounts and course workflow
+| Situation within a four-question group | Behavior |
+| --- | --- |
+| Exactly 3 questions answered | Count those 3 automatically; no selection prompt is shown. |
+| All 4 questions answered | **Only in this case**, prompt the teacher to select exactly 3 of the 4 questions to count (never silently auto-drops the lowest score). |
+| Fewer than 3 questions answered | Count the answered questions automatically with no selection prompt, and award `0` for missing answer slots. |
+| Same group uploaded again | Prompt **Replace marks** or **Keep previous**. |
+| Concurrent edit during replacement | Reject stale confirmation using optimistic revision checks and re-prompt with the latest revision. |
 
-- Email/password signup, login, email-confirmation handling, and password recovery through Supabase Auth.
-- Administrator approval or rejection of teacher registrations.
-- Courses with any number of COs, optional statements, and selectable PO(a)–PO(l) links.
-- A fixed year/term for each new course, with multiple assigned teachers.
-- Exam configuration: question parts, maximum marks, CO mappings, required groups, score thresholds, and attainment-level cutoffs.
-- Course archiving and deletion checks that protect exam and result history.
+A question counts as answered if any part has a numeric mark (including `0`); a question containing only `N/A` is unanswered. All raw marks remain persisted even for an uncounted fourth question, and replacing one group preserves the other group. See [lib/workflow/models.dart](lib/workflow/models.dart) and [test/question_choice_test.dart](test/question_choice_test.dart).
 
-### Capture and verification
+### Totals, GPA, Attainment & Exports
+- **Totals & GPA:** Computed from counted questions once all required groups and any four-answer choices are resolved. Uses a Bangladesh UGC-style 4.0 scale: `≥80% → 4.00`, `≥75% → 3.75`, `≥70% → 3.50`, `≥65% → 3.25`, `≥60% → 3.00`, `≥55% → 2.75`, `≥50% → 2.50`, `≥45% → 2.25`, `≥40% → 2.00`, `<40% → 0.00`.
+- **Student CO achievement:** For each assessed CO, sums earned marks and maxima across counted parts. Achievement is `1` when `earned / maximum × 100` meets the exam threshold (default `50%`), else `0`. Unassessed COs remain `N/A`.
+- **CO attainment %:** `students achieving the CO ÷ eligible students assessed on that CO × 100`. Default bands (configurable per exam): **Not attained** `<55%`, **Level 1** `55%–<65%`, **Level 2** `65%–<75%`, **Level 3** `75%–<85%`, **Level 4** `≥85%`.
+- **PO contribution %:** Unweighted mean of attainment percentages across linked, assessed COs.
+- **Spreadsheet exports:** Generates SpreadsheetML XML workbooks (`.xls`) for both **All results** and **Attainment** (separating report details, student CO achievement, CO attainment, and PO contribution sheets) with report-freshness rechecks. See [lib/workflow/attainment.dart](lib/workflow/attainment.dart) and [lib/workflow/grading.dart](lib/workflow/grading.dart).
 
-- Question groups **Q1–Q4** and **Q5–Q8**, each with parts **a–g**: 28 cells per scan.
-- Illumination-normalized corner detection, Hough deskew recovery, four-corner manual adjustment, 90-degree rotation, perspective correction, and grid-based straightening for moderate paper bends.
-- Local Android recognition using ONNX Runtime; Python OCR for desktop and browser clients.
-- Cell crop evidence, raw predictions, confidence flags, and optional manual corrections.
-- English digits (`0–9`) only, one- or two-digit integer marks, preserved leading zeroes, and `N/A` for blank or unrecognized cells. The model suppresses non-digit output classes and retains its original digit confidence scores.
-- **Inference only:** no training, fine-tuning, dataset collection, or automatic model-weight downloads.
+---
 
-### Shared marking and question choice
+## System Architecture
 
-The database stores one group result per **exam + roll number + question group**. The results worksheet combines both groups into one student row.
-
-| Situation within a four-question group             | Current behavior                                                                             |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Exactly three questions answered                   | Count those three automatically; no selection prompt.                                        |
-| All four answered                                  | Require the teacher to choose exactly three; do not automatically choose the highest scores. |
-| Fewer than three answered                          | Count the answers present and award zero for missing answer slots.                           |
-| Existing group uploaded again                      | Ask **Replace marks** or **Keep previous**.                                                  |
-| Another teacher changes a group during replacement | Reject the stale confirmation and ask again using the latest revision.                       |
-
-A question is answered if any part has a numeric mark, including `0`; a question containing only `N/A` is unanswered. All raw marks remain stored, including marks in an uncounted fourth question. Replacing one group preserves the other group.
-
-The overall maximum covers three question slots per four-question group. If question maxima differ, missing slots use the largest remaining question maxima. Groups configured with fewer than four questions count their configured questions. See [question-selection logic](lib/workflow/models.dart) and [regression tests](test/question_choice_test.dart).
-
-### Totals, GPA, attainment, and exports
-
-- Merged student totals and percentages use counted questions. GPA remains pending until all required groups and any necessary question choices are available.
-- The GPA function implements the repository's Bangladesh UGC-style 4.0 scale: 80% → 4.00, 75% → 3.75, 70% → 3.50, 65% → 3.25, 60% → 3.00, 55% → 2.75, 50% → 2.50, 45% → 2.25, 40% → 2.00; below 40% → 0.00.
-- For each student and assessed CO, sum earned marks and maxima from counted question parts. Achievement is `1` when `earned / maximum × 100` meets the exam's score threshold, otherwise `0`. The default threshold is 50%.
-- **CO attainment %** = students achieving the CO ÷ eligible students assessed on that CO × 100.
-- **PO contribution %** = the equal mean of attainment percentages of linked, assessed COs. CO–PO links are unweighted.
-- Incomplete required groups are excluded from attainment. Invalid marks or unresolved four-answer choices block report export. Unassessed COs remain `N/A`, rather than becoming an artificial zero. Missing answer slots affect the overall grade; the calculator does not invent CO mappings for unanswered optional questions.
-- Default minimum attainment thresholds are Level 1 = 55%, Level 2 = 65%, Level 3 = 75%, and Level 4 = 85%. Below Level 1 is Not attained. The exam can configure these thresholds.
-- Result and attainment exports are **SpreadsheetML XML files with an `.xls` extension**, not `.xlsx`, PDF, or CSV. Attainment workbooks separate report details, student CO achievement, CO attainment, and PO contributions. Export rechecks report freshness.
-
-The calculation code is in [attainment.dart](lib/workflow/attainment.dart), [models.dart](lib/workflow/models.dart), and [grading.dart](lib/workflow/grading.dart).
-
-## Technology stack
-
-Versions below come from repository configuration and lockfiles; they are not claims of successful builds on every platform.
-
-| Layer                   | Technology and configured version                                                 | Purpose                                                       |
-| ----------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Client                  | Flutter 3.24.0 in Docker/CI; Dart `>=3.5.0 <4.0.0`                                | Material UI and shared application logic                      |
-| Authentication/data     | `supabase_flutter` 2.15.4                                                         | Auth sessions, PostgREST queries, and save RPCs               |
-| Database                | Supabase PostgreSQL; local config targets PostgreSQL 17                           | Academic entities, validation, access policies, and revisions |
-| Client packages         | `image_picker` 1.1.2, `http` 1.6.0, `google_fonts` 6.3.0                          | Image input, OCR transport, and typography                    |
-| File export             | `file_picker` 10.3.10, `web` 1.1.1        | Native Save As dialogs and browser exports                                  |
-| Android                 | Kotlin 1.9.24, Android Gradle Plugin 8.1.1, Gradle 8.3                            | Native detector and recognizer integration                    |
-| Android inference       | ONNX Runtime 1.21.1, OpenCV 4.12.0, ExifInterface 1.3.7                           | On-device cell recognition and image geometry                 |
-| OCR service             | Python 3.11 Docker base, PaddleOCR 3.7.0, PaddlePaddle 3.3.1, ONNX Runtime 1.30.0 | CPU inference with the shared fine-tuned recognition model    |
-| Python image processing | OpenCV contrib 4.12.0.88, NumPy `>=2,<2.3`, Pillow `>=13,<14`                     | Detection, cropping, and image decoding                       |
-| Browser delivery        | Nginx `stable-alpine`, Docker Compose                                             | Flutter web files and same-origin OCR proxy                   |
-| Verification            | Flutter Test, Python `unittest`, SQL assertions, JUnit 4.13.2                     | UI/domain, API, database, and detector-parity tests           |
-
-Sources: [pubspec.yaml](pubspec.yaml), [pubspec.lock](pubspec.lock), [Python requirements](obelens-ocr/requirements.txt), [Android configuration](android/app/build.gradle), and [CI](.github/workflows/ci.yml).
-
-## System architecture
+OBE-Lens separates UI presentation, pure Dart domain calculations, external service adapters, OCR inference engines, and transactional PostgreSQL persistence.
 
 ```mermaid
-flowchart LR
-    User[Administrator or teacher] --> UI[Flutter screens]
-    UI --> Domain[Workflow and attainment logic]
-    UI --> Auth[Supabase Auth]
-    Domain --> Repo[WorkflowRepository]
-    Repo --> DB[Supabase PostgreSQL: RLS and save RPCs]
-    UI --> OCR[OCR service interface]
-    OCR -->|Android method channel| Native[Kotlin: OpenCV and ONNX Runtime]
-    OCR -->|Desktop HTTP| Python[Python OCR API: OpenCV and PaddleOCR]
-    OCR -->|Browser: same-origin /ocr/| Proxy[Nginx]
-    Proxy --> Python
-    Native --> Review[Teacher verification]
-    Python --> Review
-    Review --> Domain
-    Domain --> Export[Spreadsheet export]
+flowchart TB
+    subgraph Clients["Presentation Layer (Flutter — Android · Linux · Windows · Web)"]
+        AdminUI["Admin Screens<br/>Registrations · Courses · CO–PO · Read-Only Reports"]
+        TeacherUI["Teacher Screens<br/>Exams · Capture · Crop · Verify · Worksheets"]
+    end
+
+    subgraph Domain["Domain Layer (Pure Dart)"]
+        Rules["Mark Validation & 3-of-4 Question Choice"]
+        Calc["Totals · GPA · CO Attainment · PO Contribution"]
+        Exporter["SpreadsheetML (.xls) Workbook Builder"]
+    end
+
+    subgraph Adapters["Service Adapters"]
+        AuthSvc["AuthService"]
+        WorkflowRepo["WorkflowRepository"]
+        OcrClient["OcrService Interface"]
+    end
+
+    subgraph OCR["OCR & Computer Vision Backends"]
+        AndroidOCR["Android Native (MethodChannel)<br/>Kotlin · OpenCV · ONNX Runtime"]
+        Nginx["Nginx Reverse Proxy<br/>Same-origin /ocr/ & /health"]
+        PythonOCR["Python OCR HTTP Service<br/>OpenCV · PaddleOCR (ONNX Runtime)"]
+    end
+
+    subgraph Backend["Supabase Platform"]
+        SupaAuth["Supabase Auth<br/>JWT & Trusted app_metadata"]
+        Postgres["PostgreSQL + RLS<br/>Atomic Save & Delete RPCs"]
+    end
+
+    AdminUI & TeacherUI --> Rules & Calc
+    Calc --> Exporter
+    AdminUI & TeacherUI --> AuthSvc & WorkflowRepo
+    TeacherUI --> OcrClient
+
+    AuthSvc --> SupaAuth
+    WorkflowRepo --> Postgres
+
+    OcrClient -->|Android| AndroidOCR
+    OcrClient -->|Linux / Windows HTTP| PythonOCR
+    OcrClient -->|Web Browser| Nginx --> PythonOCR
+
+    AndroidOCR & PythonOCR -->|28 Cell Predictions + Crops| TeacherUI
 ```
 
-- **Presentation:** Flutter screens/widgets and an authenticated navigator. Sign-out or session loss removes protected navigation.
-- **Domain:** Dart models, mark validation, question selection, GPA, and attainment calculations. The attainment calculator has no Flutter, database, or recognizer dependency.
-- **Adapters:** `WorkflowRepository`, `AuthService`, OCR services, and the report exporter separate screens from external systems. Tests inject fakes; local preview uses in-memory implementations.
-- **Persistence:** PostgreSQL validates full group saves and handles duplicate/replacement decisions atomically. Direct updates to result rows remain revoked; the controlled save path checks approval, offering access, and revisions.
-- **OCR:** Detection and recognition are separate operations. The HTTP API returns a proposed grid and crop evidence; it does not authenticate teachers or save academic results. Flutter performs the subsequent authenticated database save.
+### Layer Responsibilities
+- **Presentation (`lib/screens/`, `lib/workflow/`, `lib/widgets/`):** Material UI and authenticated navigation. Sign-out or session expiry clears protected routes immediately.
+- **Domain (`lib/workflow/models.dart`, `attainment.dart`, `grading.dart`):** Pure Dart rules with zero Flutter, database, or OCR dependencies, making grading and attainment calculations deterministic and unit-testable.
+- **Adapters (`lib/services/`, `lib/workflow/repository.dart`):** Isolate screens from Supabase, HTTP/native OCR, and file pickers. Tests inject fakes; `--dart-define=OBELENS_LOCAL_PREVIEW=true` swaps in in-memory stores.
+- **OCR Backends (`android/`, `obelens-ocr/`):** Detection and cell recognition are decoupled. Both Android ONNX Runtime and the Python service run the same fine-tuned digit-masked `obelens` recognition model (`inference.onnx` / `obelens.onnx`). The HTTP API is stateless and does not write to Supabase.
+- **Persistence (`supabase/migrations/`):** PostgreSQL enforces Row Level Security (RLS), role separation, mark/maxima validation, archived-course guards, and optimistic revision locking via `SECURITY INVOKER` wrappers over `private` schema functions (`save_question_group`, `delete_exam`, `delete_exam_student_results`).
 
-## Project structure
+---
 
-```text
-.
-├── lib/
-│   ├── main.dart, bootstrap.dart, app.dart  # Startup and service composition
-│   ├── models/                            # OCR grids, crop selections, scan contracts
-│   ├── screens/                           # Auth, capture, crop, verification, results
-│   ├── services/                          # Auth, OCR clients, standalone results, preview
-│   ├── workflow/                          # Courses, exams, shared saves, grading, reports
-│   ├── theme/                             # Application theme
-│   └── widgets/                           # Marks tables, worksheets, crop controls
-├── android/                               # Kotlin/OpenCV/ONNX runner
-│   └── detector-tests/                     # Kotlin/Python detection parity runner
-├── linux/, windows/, web/                  # Other included Flutter platform targets
-├── assets/
-│   ├── branding/                          # Master app icon
-│   ├── ocr_model/                         # Shared fine-tuned ONNX model, config and dictionary
-│   ├── fonts/                             # FreeSans and its license notices
-├── obelens-ocr/
-│   ├── ocr/                               # Detection, extraction, inference, HTTP API
-│   ├── models/recognition/                 # obelens model copy for the Python service
-│   ├── scripts/                           # Single-image checks and detection fixtures
-│   ├── tests/                             # Python unit/API tests
-│   └── requirements.txt
-├── supabase/
-│   ├── migrations/                        # Ordered schema and behavior changes
-│   ├── tests/                             # Local Auth stub, SQL and concurrency tests
-│   ├── promote_admin.sql                  # First-admin setup helper
-│   └── config.toml                        # Local Supabase configuration
-├── scripts/                               # Desktop link setup and database test runner
-├── docker/                                # Nginx config and smoke-test utilities
-├── test/                                  # Flutter unit/widget/integration tests
-├── docs/WORKFLOW.md                        # Additional workflow/extension notes
-├── .github/workflows/ci.yml                # Test and native-build pipeline
-├── Dockerfile, compose.yaml, .dockerignore
-├── pubspec.yaml, pubspec.lock
-└── REQUIREMENTS.txt                        # Additional local setup notes
-```
+## Visual Walkthrough & Usage
 
-The checked-in targets are Android, Linux, Windows, and web. Native iOS/macOS project directories are not included. Local datasets, training directories, and fine-tuning tooling are not part of this project.
+### 1. Authentication & Pending Approval
 
-## Prerequisites
+New teachers register with email and password and wait for administrator approval before accessing courses or scanning.
 
-Choose a route before installing tools:
+| Log In | Sign Up | Awaiting Teacher Approval |
+| :---: | :---: | :---: |
+| ![Log in screen](obe/Screenshot%20from%202026-12-05%2011-37-00.png) | ![Sign up screen](obe/Screenshot%20from%202026-12-05%2011-38-37.png) | ![Pending approval screen](obe/Screenshot%20from%202026-12-05%2011-38-56.png) |
 
-| Route                  | Requirements                                                                                                                     |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Docker browser app     | Git; Docker Engine/Desktop with Compose; configured Supabase project                                                             |
-| Android app            | Flutter 3.24.0-compatible SDK; JDK 17; Android SDK 35; device/emulator at API 24 or later; configured Supabase project           |
-| Linux/Windows app      | Flutter SDK and the platform's desktop C++ toolchain; Python OCR service locally or over HTTP(S); configured Supabase project    |
-| Python OCR development | Python 3.11, a virtual environment, packages from `obelens-ocr/requirements.txt`, and compatible model files                     |
-| Database tests         | Unix-like environment, Bash, Python 3, and PostgreSQL tools: `pg_config`, `initdb`, `pg_ctl`, and `psql`; run as a non-root user |
+### 2. Administrator Dashboard, Approvals & Course Setup
 
-Run `flutter doctor -v` for native toolchain diagnostics. The Linux CI installs:
+Administrators moderate accounts, search courses by course ID, configure dynamic CO–PO matrices, assign approved teachers, and inspect exam reports read-only.
+
+| Admin Dashboard | Account Approvals & Suspension |
+| :---: | :---: |
+| ![Admin dashboard](obe/obe%20admin%20dash/Screenshot%20from%202026-12-05%2011-44-24.png) | ![Registrations approval and suspend](obe/obe%20admin%20dash/Screenshot%20from%202026-12-05%2011-45-09.png) |
+
+| Search Courses by Course ID | Course Configuration & CO–PO Matrix |
+| :---: | :---: |
+| ![Manage courses search](obe/obe%20admin%20dash/Screenshot%20from%202026-12-05%2011-46-08.png) | ![Course CO-PO mapping](obe/obe%20admin%20dash/Screenshot%20from%202026-12-05%2011-57-23.png) |
+
+| Course Actions & Read-Only Exams | Assign Approved Teachers | Safe Course Deletion Guard |
+| :---: | :---: | :---: |
+| ![Course detail hub](obe/obe%20admin%20dash/Screenshot%20from%202026-12-05%2011-56-36.png) | ![Assign teacher screen](obe/obe%20admin%20dash/Screenshot%20from%202026-12-05%2012-01-35.png) | ![Delete course dialog](obe/obe%20admin%20dash/Screenshot%20from%202026-12-05%2011-58-30.png) |
+
+### 3. Teacher Courses & Exam Configuration
+
+Approved teachers view their assigned courses, create exams, map each question part (`Q1–Q8`, parts `a–g`) to a CO with its maximum mark, set attainment cutoffs, or delete an exam when needed.
+
+| Teacher Dashboard | Assigned Courses |
+| :---: | :---: |
+| ![Teacher dashboard](obe/Screenshot%20from%202026-12-05%2012-06-15.png) | ![Assigned courses list](obe/Screenshot%20from%202026-12-05%2012-09-02.png) |
+
+| Course Exams List | Exam Hub |
+| :---: | :---: |
+| ![Course exams list](obe/Screenshot%20from%202026-12-05%2012-33-15.png) | ![Exam hub](obe/Screenshot%20from%202026-12-05%2012-33-21.png) |
+
+| Exam Setup: Q1–Q4 Mapping | Exam Setup: Q5–Q8 & Thresholds | Delete Exam Confirmation |
+| :---: | :---: | :---: |
+| ![Exam Q1-Q4 configuration](obe/Screenshot%20from%202026-12-05%2012-34-09.png) | ![Exam Q5-Q8 and thresholds](obe/Screenshot%20from%202026-12-05%2012-34-50.png) | ![Delete exam confirmation](obe/Screenshot%20from%202026-12-05%2012-49-40.png) |
+
+### 4. Marksheet Capture, OCR Verification & Question Choice
+
+Teachers enter a student's roll number and capture or upload a marksheet photo. **OpenCV automatically detects the table corners**, and the teacher can adjust the 4-corner overlay, rotate, or rescan if needed. Next, they inspect flagged OCR cells with cropped handwriting evidence, select 3 questions to count **only when all 4 questions in a group are answered** (3 or fewer answers save automatically without a prompt), and proceed directly to the other question group.
+
+| Student Roll Number Entry | Auto-Detected Table (OpenCV) — Adjust or Rescan |
+| :---: | :---: |
+| ![Student roll number dialog](obe/Screenshot%20from%202026-12-05%2012-51-26.png) | ![Adjust table quad](obe/Screenshot%20from%202026-12-05%2012-43-46.png) |
+
+| Verify Marks (Validation Flags) | Edit Cell with Handwriting Crop Evidence |
+| :---: | :---: |
+| ![Verify marks with flags](obe/Screenshot%20from%202026-12-05%2012-40-22.png) | ![Edit mark dialog with crop](obe/Screenshot%20from%202026-12-05%2012-40-57.png) |
+
+| Verified Grid Ready to Submit | 3-of-4 Selection (Only When All 4 Answered) | Scan Next Part Prompt |
+| :---: | :---: | :---: |
+| ![Clean verified grid](obe/Screenshot%20from%202026-12-05%2012-44-07.png) | ![Select 3 of 4 questions](obe/Screenshot%20from%202026-12-05%2012-52-25.png) | ![Part complete prompt](obe/Screenshot%20from%202026-12-05%2012-41-37.png) |
+
+### 5. Results Worksheet & CO–PO Attainment Reports
+
+The **All results** worksheet merges Q1–Q4 and Q5–Q8 into a single row per student with totals, percentage, GPA, row deletion, and Excel export. **Calculate attainment** computes per-student CO achievement, CO attainment levels (1–4), and unweighted PO contributions.
+
+| All Results Worksheet |
+| :---: |
+| ![All results worksheet](obe/Screenshot%20from%202026-12-05%2012-45-21.png) |
+
+| Attainment Report: Student CO Matrix | Attainment Report: CO Levels & PO Contribution |
+| :---: | :---: |
+| ![Attainment student CO matrix](obe/Screenshot%20from%202026-12-05%2012-48-44.png) | ![Attainment CO and PO summary](obe/Screenshot%20from%202026-12-05%2012-49-19.png) |
+
+---
+
+## Requirements
+
+Choose a setup path before installing dependencies:
+
+| Target / Workflow | Requirements |
+| --- | --- |
+| **Docker Web App (Recommended for any PC)** | Git, Docker Engine/Desktop with Compose (`linux/amd64`), configured Supabase project |
+| **Android App** | Flutter `3.24.0`-compatible SDK (Dart `>=3.5.0 <4.0.0`), JDK 17, Android SDK 35, device/emulator API 24+, Supabase project |
+| **Linux / Windows Desktop App** | Flutter SDK, platform C++ toolchain, Python OCR service (local or HTTP), Supabase project |
+| **Python OCR Service** | Python 3.11, virtual environment, packages in `obelens-ocr/requirements.txt` |
+| **Local Database Test Suite** | Linux/macOS, Bash, Python 3, PostgreSQL client/server tools (`pg_config`, `initdb`, `pg_ctl`, `psql`), non-root user |
+
+On Ubuntu/Debian Linux, install the desktop build toolchain used in CI:
 
 ```bash
 sudo apt-get update
 sudo apt-get install --yes clang cmake ninja-build pkg-config libgtk-3-dev
 ```
 
-Docker images target **linux/amd64**. ARM/Apple Silicon hosts need compatible emulation; that path is not verified here. Plan for several GB of image/toolchain storage and memory. Authentication and database operations require access to your Supabase project, even when Android OCR runs locally.
+Run `flutter doctor -v` to verify native toolchains. Docker images target `linux/amd64`; ARM/Apple Silicon hosts require compatible emulation.
 
-## Installation and database setup
+---
 
-### 1. Clone the repository
+## Installation & Setup
+
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/ullas-6575/CSE-3200.git
@@ -219,78 +245,34 @@ cd CSE-3200
 
 ### 2. Configure Supabase
 
-1. Create or select a Supabase project you control. Obtain its project URL and client publishable key. Do not use a service-role/secret key in Flutter.
-2. Apply **all** files in [supabase/migrations](supabase/migrations) in filename order, starting with `20261013200000_create_results.sql`. For a new project, execute them in the Supabase SQL Editor in that order; for an existing project, apply only unapplied migrations. Do not blindly rerun the initial schema.
-3. In particular, include these recent behavior migrations:
-   - [Confirmed group replacement](supabase/migrations/20261127185331_confirm_question_group_replacement.sql).
-   - [Automatic counting and three-question choice](supabase/migrations/20261127190719_teacher_selected_three_questions.sql).
-   - [Dynamic COs, optional statements, and PO(a)–PO(l) labels](supabase/migrations/20261202163716_dynamic_course_outcomes_and_lettered_pos.sql). This converts existing numeric PO links without changing CO definitions or exam mappings.
-   - [Admin assignment access and fixed course setup](supabase/migrations/20261202171406_admin_assignment_only_fixed_offerings.sql). Admins manage courses and assignments; only assigned approved teachers configure exams and save marks.
-4. Create the first administrator account through signup or Supabase Auth. In a **trusted SQL Editor session**, adapt the email in [promote_admin.sql](supabase/promote_admin.sql) and execute it. Sign out and back in to refresh the account's trusted app metadata.
-5. Configure Auth email delivery/confirmation and the redirect allowlist. Include `com.obelens.app://auth-callback/` for native password recovery and the actual web origin/return URL for browser recovery. The local `config.toml` example URLs do not configure your hosted project.
-6. After signing in as administrator, approve teachers through **Registrations** and assign them to offerings.
+1. Create or select a Supabase project and note its **Project URL** and **Client Publishable Key** (never embed a service-role/secret key in Flutter).
+2. Apply **all** SQL files in [supabase/migrations](supabase/migrations) in filename order, starting from `20261013200000_create_results.sql`. For an existing database, apply only unapplied migrations. Recent migrations include:
+   - [20261127185331_confirm_question_group_replacement.sql](supabase/migrations/20261127185331_confirm_question_group_replacement.sql) — Confirmed group replacement & revision locking.
+   - [20261127190719_teacher_selected_three_questions.sql](supabase/migrations/20261127190719_teacher_selected_three_questions.sql) — Automatic 3-question counting and explicit 3-of-4 choice.
+   - [20261202163716_dynamic_course_outcomes_and_lettered_pos.sql](supabase/migrations/20261202163716_dynamic_course_outcomes_and_lettered_pos.sql) — Dynamic COs, optional statements, and `PO(a)`–`PO(l)` labels.
+   - [20261202171406_admin_assignment_only_fixed_offerings.sql](supabase/migrations/20261202171406_admin_assignment_only_fixed_offerings.sql) — Admin assignment-only role separation and fixed offerings.
+   - [20261204120000_exam_and_student_result_deletion.sql](supabase/migrations/20261204120000_exam_and_student_result_deletion.sql) — Exam deletion and per-student result row deletion RPCs (`private.delete_exam`, `private.delete_exam_student_results`).
+3. Create the first admin account via signup or Supabase Auth, then run [supabase/promote_admin.sql](supabase/promote_admin.sql) (with the target email) in the Supabase SQL Editor. Sign out and back in to refresh `app_metadata`.
+4. Add `com.obelens.app://auth-callback/` (for native password recovery) and your web origin URL to Supabase Auth redirect URLs.
 
-The final CO migration allows any number of outcomes and blank statements. Earlier migrations normalize existing courses to CO1–CO4; apply all migrations in order and only once. The Docker stack does **not** start Supabase or apply migrations. Hosted schema state, email delivery, and administrator provisioning must be verified separately.
+> **Note:** Docker Compose does **not** start Supabase or apply migrations. Hosted schema state and email delivery must be configured in your Supabase project.
 
-### 3. Shared fine-tuned inference model
+### 3. Bundled Recognition Model
 
-| Client path                | Model inputs                                                                                                                             |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Android                    | `assets/ocr_model/obelens.onnx` and `assets/ocr_model/ppocrv5_en_dict.txt`, included by `pubspec.yaml`                                   |
-| Python API for desktop/web | Identical ONNX weights at `obelens-ocr/models/recognition/inference.onnx`, with `inference.yml` for PaddleOCR preprocessing and decoding |
+No external model download is needed. Both inference paths use the bundled digit-masked `obelens` ONNX model (fine-tuned from `en_PP-OCRv5_mobile_rec`):
 
-The default model on every platform is named `obelens`, supplied in `obelens_stage2_best_accuracy/` and fine-tuned from `en_PP-OCRv5_mobile_rec`. Its trained weights are preserved, with an output mask allowing only English digits (`0–9`) and the CTC blank. The restricted ONNX model replaces the bundled model in `assets/ocr_model/`; the full dictionary remains to preserve class indices. The Python service retains its original `models/recognition/` directory with an identical copy. It explicitly uses PaddleOCR's `onnxruntime` engine, so it requires no `inference.json` or Paddle parameter files. Use `--model-dir` only to select another compatible directory containing `inference.onnx` and `inference.yml`. See [model provenance](assets/ocr_model/README.md).
+| Platform | Bundled Model Files |
+| --- | --- |
+| **Android (ONNX Runtime)** | `assets/ocr_model/obelens.onnx` and `assets/ocr_model/ppocrv5_en_dict.txt` |
+| **Python OCR Service (Desktop / Web)** | `obelens-ocr/models/recognition/inference.onnx` and `inference.yml` |
 
-For Android, replace the bundled compatible ONNX model/dictionary or select another bundled model through `OCR_MODEL_ASSET`. The current adapter builds a `[1, 3, 48, 320]` input tensor and expects CTC-style output matching the dictionary. A different model format needs an adapter change, not just a filename change. Include any alternate asset in `pubspec.yaml`.
+See [assets/ocr_model/README.md](assets/ocr_model/README.md) for model provenance.
 
-No setup command downloads replacement OCR weights. Model initialization is lazy, so a healthy API can still fail its first recognition request if files are missing or incompatible.
+---
 
-## Run with local development tools
+## Usage Examples
 
-The following shell examples use Bash. On Windows, activate the environment with `.venv\Scripts\Activate.ps1` in PowerShell instead of `source`.
-
-### Install dependencies
-
-```bash
-flutter pub get
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r obelens-ocr/requirements.txt
-```
-
-Android on-device OCR does not require the Python environment; install it when developing the desktop/web OCR service or running Python/parity tests.
-
-### Start the OCR service — terminal 1
-
-Start the service with the bundled fine-tuned model:
-
-```bash
-source .venv/bin/activate
-cd obelens-ocr
-python -m ocr.server --host 127.0.0.1 --port 8765
-```
-
-### Start the Flutter app — terminal 2
-
-From the repository root, replace the safe configuration placeholders:
-
-```bash
-flutter run -d linux \
-  --dart-define=SUPABASE_URL=https://YOUR-PROJECT.supabase.co \
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
-```
-
-Use `-d windows` on a Windows development machine, or `flutter run` with an attached Android device/emulator. Android chooses local ONNX OCR automatically; setting `OCR_API_URL` does not switch the default Android recognizer to the Python service.
-
-For Linux/Windows using a remote OCR API, also pass `--dart-define=OCR_API_URL=https://your-ocr-host.example`. The native Python client defaults to `http://127.0.0.1:8765`; its Android HTTP fallback defaults to `http://10.0.2.2:8765` when that client is explicitly used.
-
-**Browser OCR needs the same-origin proxy.** The Python API has no CORS/preflight implementation, so pointing a separate `flutter run -d chrome` origin directly at it is not a complete setup. Use the Docker browser route below or serve a Flutter web build behind a proxy equivalent to [docker/nginx.conf](docker/nginx.conf).
-
-## Run on a PC with Docker
-
-### Standard browser stack
-
-Configure the Supabase schema first; the fine-tuned OCR model is included:
+### Option A: Run Anywhere with Docker (Web UI + Python OCR)
 
 ```bash
 docker compose up --build -d
@@ -298,34 +280,17 @@ docker compose ps
 curl http://localhost:8080/health
 ```
 
-Open **http://localhost:8080**. Nginx serves Flutter web and forwards `/ocr/` and `/health` to the OCR container. Only the web port is published, bound to loopback by default. The OCR service mounts `obelens-ocr/models/recognition/` read-only; the standalone OCR image also includes this model.
+Open **http://localhost:8080** in your browser. Nginx serves the Flutter web app and reverse-proxies `/ocr/` and `/health` to the OCR container over the internal Docker network.
 
-The first build downloads Flutter and Python dependencies, **not model weights**. The health endpoint confirms the API is listening; it does not load or validate the recognition model.
+- **Change host port:** Add `OBELENS_PORT=8081` to a root `.env` file and re-run `docker compose up -d`.
+- **Inspect logs or stop:**
 
 ```bash
 docker compose logs -f
-docker compose logs -f ocr
 docker compose down
 ```
 
-To use another port, create a root `.env` containing:
-
-```dotenv
-OBELENS_PORT=8081
-```
-
-Then recreate the services and use `http://localhost:8081`. Rebuild after source changes; restart the OCR service after replacing model files:
-
-```bash
-docker compose up --build -d
-docker compose restart ocr
-```
-
-**Configuration boundary:** the stock Dockerfile compiles the web app with the defaults in `lib/main.dart`. It does not forward Supabase/OCR Dart defines from Compose or the host environment. Compose's `.env` currently substitutes `OBELENS_PORT` only; it does not inject `OBELENS_OCR_TOKEN` into the container. Do not assume setting these names in `.env` changes the compiled client or server.
-
-### Browser build with your own Supabase settings
-
-With Flutter installed on the host, build a configured web bundle and mount it over the standard container's files:
+- **Use your own Supabase project with Docker:** The stock Dockerfile compiles with the defaults in `lib/main.dart`. To point the web container at another Supabase project, build the web bundle with `--dart-define` and mount it over Nginx's web root:
 
 ```bash
 flutter build web --release \
@@ -338,40 +303,133 @@ docker compose run --rm --build --service-ports \
   --volume "$PWD/build/web:/usr/share/nginx/html:ro" web
 ```
 
-This runs the web container in the foreground with the existing same-origin OCR proxy. Stop it with Ctrl+C. For repeatable hosted deployment, package the configured build in your own image rather than relying on this development bind mount.
+### Option B: Run Locally with Flutter & Python
 
-### OCR API image only
+**Install dependencies:**
+
+```bash
+flutter pub get
+python3.11 -m venv .venv
+source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -r obelens-ocr/requirements.txt
+```
+
+**Terminal 1 — Start the Python OCR service:**
+
+```bash
+source .venv/bin/activate
+cd obelens-ocr
+python -m ocr.server --host 127.0.0.1 --port 8765
+```
+
+**Terminal 2 — Launch the Flutter app:**
+
+```bash
+flutter run -d linux \
+  --dart-define=SUPABASE_URL=https://YOUR-PROJECT.supabase.co \
+  --dart-define=SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+```
+
+Use `-d windows` on Windows, or `flutter run` for a connected Android device/emulator (Android uses on-device ONNX Runtime automatically and does not require the Python service).
+
+> **Browser note:** Because the Python OCR service does not send CORS headers, browser clients must connect through a same-origin reverse proxy (such as `docker compose` / [docker/nginx.conf](docker/nginx.conf)) rather than `flutter run -d chrome` directly against port `8765`.
+
+### Option C: Offline Local Preview (No Supabase Required)
+
+```bash
+flutter run -d linux --dart-define=OBELENS_LOCAL_PREVIEW=true
+```
+
+Starts the app in administrator preview mode with in-memory data that resets on restart.
+
+### Option D: Standalone OCR Container
 
 ```bash
 docker build --platform linux/amd64 --target ocr -t obelens-ocr .
-docker run --rm --init --platform linux/amd64 \
-  -p 127.0.0.1:8765:8765 \
-  obelens-ocr
+docker run --rm --init --platform linux/amd64 -p 127.0.0.1:8765:8765 obelens-ocr
 ```
 
-To enable optional OCR bearer checking for this container, supply `-e OBELENS_OCR_TOKEN=YOUR_OCR_TOKEN` and compile the matching `OCR_API_TOKEN` into the client. Treat the static client token as an endpoint gate, not as a substitute for individual Supabase authorization.
+---
 
-## Configuration reference
+## Configuration
 
-**Dart defines are compile-time configuration.** Pass them to `flutter run` or `flutter build`; ordinary shell exports and `.env` files are not automatically read by the app. The existing source has Supabase defaults, but another installation should pass its own values explicitly.
+Flutter `--dart-define` values are **compile-time** settings; shell exports and `.env` files are not automatically read by the Flutter binary.
 
-| Name                                    | Scope                                | Purpose/default                                                                                   | Required                                  |
-| --------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `SUPABASE_URL`                          | Dart define                          | Supabase project URL; example `https://YOUR-PROJECT.supabase.co`                                  | For a different project's live workflow   |
-| `SUPABASE_PUBLISHABLE_KEY`              | Dart define                          | Client publishable key; example `YOUR_PUBLISHABLE_KEY`                                            | With a custom project URL                 |
-| `OBELENS_LOCAL_PREVIEW`                 | Dart define                          | `false`; `true` uses in-memory Auth/workflow data                                                 | Optional                                  |
-| `OCR_API_URL`                           | Dart define                          | Same web origin, desktop `http://127.0.0.1:8765`, or Android HTTP fallback `http://10.0.2.2:8765` | For a non-default HTTP endpoint           |
-| `OCR_API_TOKEN`                         | Dart define                          | Unset; sent as a bearer token by the Python OCR client                                            | If the server enables token checking      |
-| `OCR_MODEL_ASSET`                       | Dart define                          | Android default `assets/ocr_model/obelens.onnx`                                                   | For an alternate bundled compatible model |
-| `OBELENS_PORT`                          | Compose substitution                 | `8080`, published on `127.0.0.1`                                                                  | Optional                                  |
-| `OBELENS_OCR_TOKEN`                     | Python process/container environment | Unset; enables bearer validation on OCR POST requests                                             | Optional for local use                    |
-| `PADDLE_PDX_CACHE_HOME`                 | Python process environment           | Local server: `obelens-ocr/.cache/paddlex`; Docker: `/app/.cache/paddlex`                         | Optional override                         |
-| `PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK` | Python process environment           | Adapter defaults to `True` before loading PaddleOCR                                               | Normally leave at the default             |
-| `XDG_DATA_HOME`                         | Linux registration script            | Defaults to `~/.local/share`; controls desktop-entry destination                                  | Optional                                  |
+| Variable | Scope | Default / Example | Purpose |
+| --- | --- | --- | --- |
+| `SUPABASE_URL` | Dart define | `https://YOUR-PROJECT.supabase.co` | Target Supabase project URL |
+| `SUPABASE_PUBLISHABLE_KEY` | Dart define | `YOUR_PUBLISHABLE_KEY` | Supabase client publishable key |
+| `OBELENS_LOCAL_PREVIEW` | Dart define | `false` | Enables in-memory Auth & workflow preview |
+| `OCR_API_URL` | Dart define | Same origin (web) / `http://127.0.0.1:8765` (desktop) | Custom Python OCR endpoint URL |
+| `OCR_API_TOKEN` | Dart define | Unset | Optional bearer token sent to Python OCR API |
+| `OCR_MODEL_ASSET` | Dart define | `assets/ocr_model/obelens.onnx` | Alternate bundled Android ONNX model asset |
+| `OBELENS_PORT` | Compose `.env` | `8080` | Host loopback port published by Nginx |
+| `OBELENS_OCR_TOKEN` | Python env | Unset | Enables bearer token check on OCR POST endpoints |
+| `PADDLE_PDX_CACHE_HOME` | Python env | `obelens-ocr/.cache/paddlex` (`/app/.cache/paddlex` in Docker) | PaddleX cache directory |
+| `PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK` | Python env | `True` | Prevents remote model source checks on startup |
+| `XDG_DATA_HOME` | Linux script | `~/.local/share` | Destination for desktop link registration |
 
-Server arguments: `--host` (default `127.0.0.1`), `--port` (`8765`), `--model-dir` (local recognition directory), and `--confidence-threshold` (`0.8`). Container-build arguments `FLUTTER_VERSION` and `FLUTTER_SHA256` belong to the Docker toolchain download; they are not application settings.
+Python OCR CLI flags: `--host` (`127.0.0.1`), `--port` (`8765`), `--model-dir`, and `--confidence-threshold` (`0.8`).
 
-## Database design
+---
+
+## Technology Stack
+
+| Layer | Technology & Version | Role |
+| --- | --- | --- |
+| **Client UI** | Flutter `3.24.0` (CI/Docker), Dart `>=3.5.0 <4.0.0` | Cross-platform Material UI & domain logic |
+| **Auth & Data** | `supabase_flutter` `2.15.4`, PostgreSQL 17 | Auth sessions, PostgREST, RLS, atomic RPCs |
+| **Client Utilities** | `image_picker` `1.1.2`, `http` `1.6.0`, `google_fonts` `6.3.0`, `file_picker` `10.3.10`, `web` `1.1.1` | Image capture, HTTP client, typography, Save As exports |
+| **Android Native** | Kotlin `1.9.24`, AGP `8.1.1`, Gradle `8.3`, ONNX Runtime `1.21.1`, OpenCV `4.12.0`, ExifInterface `1.3.7` | On-device table detection & cell recognition |
+| **Python OCR API** | Python `3.11`, PaddleOCR `3.7.0`, PaddlePaddle `3.3.1`, ONNX Runtime `1.30.0` | Desktop/Web CPU inference with shared `obelens` model |
+| **Python CV** | `opencv-contrib-python` `4.10.0.84`, NumPy `>=2,<2.3`, Pillow `>=13,<14` | Table corner detection, perspective warp, cell cropping |
+| **Web Hosting** | Nginx `stable-alpine`, Docker Compose | Static Flutter web hosting & same-origin `/ocr/` proxy |
+| **Verification** | Flutter Test, Python `unittest`, PostgreSQL SQL assertions, JUnit `4.13.2` | Domain, UI, API, DB, and Kotlin/Python detector parity tests |
+
+---
+
+## Project Structure
+
+```text
+.
+├── lib/
+│   ├── main.dart, bootstrap.dart, app.dart  # Entrypoint & dependency wiring
+│   ├── models/                              # OCR grids, corners, scan contracts
+│   ├── screens/                             # Auth, capture, crop, verification, results
+│   ├── services/                            # Auth, native/HTTP OCR clients, preview
+│   ├── workflow/                            # Courses, exams, shared saves, grading, attainment, exports
+│   ├── theme/                               # App theme & typography
+│   └── widgets/                             # Marks tables, worksheet grids, crop handles
+├── android/                                 # Kotlin + OpenCV + ONNX Runtime runner
+│   └── detector-tests/                      # Kotlin/Python table-detection parity suite
+├── linux/, windows/, web/                   # Checked-in Flutter platform targets
+├── assets/
+│   ├── branding/                            # App icon
+│   ├── ocr_model/                           # Bundled ONNX model & dictionary (Android)
+│   └── fonts/                               # FreeSans font & license notices
+├── obelens-ocr/
+│   ├── ocr/                                 # Detection, warping, inference, HTTP server
+│   ├── models/recognition/                  # Bundled ONNX model & config (Python)
+│   ├── scripts/ & tests/                    # CLI checks & Python unit/API tests
+│   └── requirements.txt
+├── supabase/
+│   ├── migrations/                          # Ordered PostgreSQL schema & RPC migrations
+│   ├── tests/                               # Disposable local Postgres test suite
+│   ├── promote_admin.sql                    # First-admin promotion helper
+│   └── config.toml
+├── docker/                                  # Nginx config & end-to-end Compose smoke test
+├── scripts/                                 # Desktop link registration & DB test runner
+├── obe/                                     # Application screenshots used in documentation
+├── test/                                    # Flutter unit, widget, and workflow tests
+├── .github/workflows/ci.yml                 # Automated test & release-build pipeline
+└── Dockerfile, compose.yaml, pubspec.yaml
+```
+
+Native iOS/macOS runner directories are not included in this repository.
+
+---
+
+## Database Design
 
 ```mermaid
 erDiagram
@@ -384,245 +442,153 @@ erDiagram
     EXAMS o|--o{ RESULTS : scopes
 ```
 
-| Entity                 | Important data and relationships                                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `auth.users`           | Supabase-managed identities; trusted administrator role in app metadata                                                                          |
-| `profiles`             | User-linked name/email and registration status: pending, approved, rejected; legacy approval compatibility                                       |
-| `courses`              | Course code/title, CO definitions and PO links in JSON, archive state, revision                                                                  |
-| `offerings`            | Course, academic year, term; unique per course/year/term                                                                                         |
-| `teaching_assignments` | Offering/teacher pairs; supports multiple teachers per offering                                                                                  |
-| `exams`                | Offering, name, question-part mappings, required groups, attainment policy, revision                                                             |
-| `results`              | Teacher/submission IDs, roll number, group, raw marks JSON, counted-question array, counted total, timestamps, revision, optional exam reference |
+| Table | Key Columns & Responsibilities |
+| --- | --- |
+| `auth.users` | Supabase-managed accounts; trusted admin role stored in `app_metadata` |
+| `profiles` | User name, email, and moderation status (`pending`, `approved`, `rejected`) |
+| `courses` | Course code/title, JSON CO definitions & `PO(a)`–`PO(l)` links, archive state, revision |
+| `offerings` | Course offering link (`course_id`, `academic_year`, `term`) |
+| `teaching_assignments` | Many-to-many mapping between offerings and approved teachers |
+| `exams` | Offering reference, exam name, per-part CO mappings & maxima, required groups, attainment policy, revision |
+| `results` | Unique per `(exam_id, roll_no, table_type)`; stores raw marks JSON, counted question list, counted total, revision, and uploader |
 
-Each course-scoped result is unique on `(exam_id, roll_no, table_type)`. A student is represented by matching roll-number records within an exam, not by a separate student table. Old unassigned results have `exam_id = null` and stay separate from course attainment.
+Direct `UPDATE` / `DELETE` on `results` is restricted. Controlled mutations run through `SECURITY INVOKER` wrappers in `public` that delegate to hardened `SECURITY DEFINER` implementations in `private`:
+- `save_question_group` — validates approval, assignment, marks/maxima, archive state, 3-of-4 selection, and optimistic revision locking.
+- `delete_exam` — deletes an exam and its results for an assigned teacher on an unarchived course.
+- `delete_exam_student_results` — deletes all question-group rows for one student roll number in an exam.
 
-The current app saves through `save_question_group`: it validates access, resolves automatic/manual question choices, serializes matching uploads, and compares revisions before replacement. The older insert-only `save_verified_marks` remains for compatibility. RLS protects reads and ordinary inserts; the private save function explicitly checks authorization before its controlled updates. See [migrations](supabase/migrations) and [shared-save tests](supabase/tests/shared_marks.sql).
+---
 
 ## OCR HTTP API
 
-The Python service defaults to port **8765**. Under Compose, use the same paths through port **8080** (or `OBELENS_PORT`). These are OCR endpoints, not the Supabase database API.
+Default local port is `8765`; under Docker Compose, the same endpoints are exposed via Nginx on port `8080` (or `OBELENS_PORT`).
 
-| Method | Endpoint      | Purpose                                                         | Authentication               |
-| ------ | ------------- | --------------------------------------------------------------- | ---------------------------- |
-| `GET`  | `/health`     | HTTP-service status and configured model name; no model warm-up | None                         |
-| `POST` | `/ocr/detect` | Suggest normalized table corners without recognition            | Optional static bearer token |
-| `POST` | `/ocr/table`  | Extract and recognize 28 cells for a question group             | Optional static bearer token |
+| Method | Endpoint | Description | Auth |
+| --- | --- | --- | --- |
+| `GET` | `/health` | Service readiness & configured model name (does not warm up the model) | None |
+| `POST` | `/ocr/detect` | Returns normalized 4-corner table coordinates without recognition | Optional Bearer |
+| `POST` | `/ocr/table` | Extracts and recognizes all 28 cells (`Q1–Q4` or `Q5–Q8`, parts `a–g`) | Optional Bearer |
 
-### Request fields
-
-| Field                | Applies to          | Meaning                                                                                                     |
-| -------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `image_base64`       | Both POST endpoints | Required Base64-encoded image bytes                                                                         |
-| `rotation`           | Both                | Optional `0`, `90`, `180`, or `270`; applied after EXIF orientation                                         |
-| `table_type`         | `/ocr/table`        | `1-4` by default, or `5-8`                                                                                  |
-| `normalized_corners` | `/ocr/table`        | Optional four `[x,y]` points in `[0,1]`, ordered top-left, top-right, bottom-right, bottom-left             |
-| `corners`            | `/ocr/table`        | Alternative four pixel-coordinate corners; do not combine with normalized corners                           |
-| `max_mark`           | `/ocr/table`        | Optional common validation maximum; the current Flutter HTTP client does not send exam-specific cell maxima |
-
-Without explicit corners, table recognition attempts automatic extraction. Database/application validation later checks the exam's individual question-part maxima.
-
-Example table request structure; the Base64 value and coordinates are illustrative:
-
-```json
-{
-  "image_base64": "BASE64_IMAGE_BYTES",
-  "table_type": "5-8",
-  "rotation": 0,
-  "normalized_corners": [
-    [0.1, 0.1],
-    [0.9, 0.1],
-    [0.9, 0.9],
-    [0.1, 0.9]
-  ]
-}
-```
-
-Detection returns `detected`, `normalized_corners` or `null`, `rotation`, `width`, and `height`. A valid image with no detectable table returns HTTP 200 with `detected: false`, allowing manual selection.
-
-Recognition returns `tableType`, `questions`, `cellMarks`, `cellResults`, `confidenceScore`, `needsReview`, `isVerified: false`, `scannedAt`, `tableCorners`, and `rotation`. Cell details include raw text, parsed value, confidence, review reason, bounds, and PNG crop evidence as Base64. A successful response contains all 28 cells; the teacher still reviews the result.
-
-Send your own table photograph through the Compose proxy from the repository root:
+### Example Request (`/ocr/table`)
 
 ```bash
 python3 - <<'PY' > /tmp/obe-ocr-request.json
-import base64
-import json
+import base64, json
 from pathlib import Path
 print(json.dumps({
-    "image_base64": base64.b64encode(
-        Path("path/to/your-table.png").read_bytes()).decode("ascii"),
-    "table_type": "1-4"
+    "image_base64": base64.b64encode(Path("path/to/marksheet.png").read_bytes()).decode("ascii"),
+    "table_type": "1-4",
+    "rotation": 0
 }))
 PY
+
 curl --fail-with-body \
   -H 'Content-Type: application/json' \
   --data-binary @/tmp/obe-ocr-request.json \
   http://localhost:8080/ocr/table
 ```
 
-Add `Authorization: Bearer YOUR_OCR_TOKEN` if configured. Use `/ocr/detect` with the same image field to test corner detection.
+Optional request fields: `normalized_corners` (four `[x, y]` points in `[0, 1]` ordered TL, TR, BR, BL), `corners` (pixel coordinates), and `max_mark`. Limits: Flutter accepts images up to **10 MiB**; the API enforces **16 MiB** JSON bodies and **25 megapixels** max decoded resolution.
 
-Limits: Flutter accepts images up to **10 MiB**; the API caps request JSON at **16 MiB** and decoded images at **25 megapixels**. POST requests need `Content-Length`, which the example generates automatically. Typical errors are 401 for token rejection, 413 for empty/oversized bodies, 422 for invalid images/geometry/fields, 500 for recognition/model failures, and 404 for unknown paths. The supplied service is intended for local/development use; it has no built-in TLS, browser CORS support, or user-account authentication.
+---
 
-## Application usage
+## Testing & CI
 
-1. **Administrator:** sign in, review **Registrations**, approve teachers, and open **Manage courses**. Set CO descriptions/PO links and choose the fixed year/term when creating a course. Open the course and select **Assign teacher** to assign approved teachers. Admins cannot scan or configure exams.
-2. **Teacher:** open **Assigned courses** and select a course with its year/term to go directly to its exams. Create or configure an exam. Map the active parts of Q1–Q8 to the COs configured for that course and set maxima, required groups, and attainment thresholds.
-3. Open **Scan**, enter the student's roll number, and select the question group. Camera/gallery input opens **Adjust Table**; check corners and rotation, then continue.
-4. Review the extracted marks and any flags, then select **Verify & Submit**. Marks save automatically unless all four questions have answers; in that case, choose three on the submission summary and save. A duplicate group requires a replacement decision; a failed save retains the reviewed work for retry.
-5. After saving a part, a popup offers **Done** or **Scan other part** when another required part remains. **Done** returns to the exam page, where **Scan** asks for the next student's roll number. **Scan other part** opens the remaining group for the same student. After both parts are saved, the popup offers **Done** only. Different groups fill the same student worksheet row.
-6. Open **All results** to inspect the combined student row, counted questions, totals, percentage, and GPA. Four-answer results can reopen **Choose counted questions** with replacement confirmation.
-7. Open **Calculate attainment** for the student CO worksheet and CO/PO contributions. Review completeness/mapping issues before **Export to Excel**. Android, iOS, Linux, macOS, and Windows use a native Save As dialog to choose the folder and filename. The browser version uses Save As when the browser supports it; otherwise it explains that the browser download settings control the folder and offers Download or Cancel. Enable “Ask where to save each file” in those browsers to choose a destination for each download.
+### Running Tests Locally
 
-## Local preview
+| Suite | Command | Coverage |
+| --- | --- | --- |
+| Dart static analysis | `flutter analyze` | Lints and static type checks |
+| Flutter unit & widget tests | `flutter test` | Auth, navigation, crop/verify, question choice, GPA, attainment, exports |
+| Browser export tests | `flutter test --platform chrome test/export_file_web_test.dart` | Browser Save As dialog & fallback download behavior |
+| Local PostgreSQL DB tests | `bash scripts/test_workflow_db.sh` | Applies all migrations in a disposable cluster; tests RLS, RPCs, concurrency, deletions |
+| Python OCR unit/API tests | `cd obelens-ocr && python -m unittest discover -s tests -v` | Detection, warping, parsing, HTTP endpoints |
+| Desktop-link script tests | `python3 -m unittest discover -s scripts -p 'test_desktop_links.py' -v` | OS protocol handler registration |
+| Compose smoke test | `python3 docker/smoke_test.py path/to/marksheet.png` | End-to-end Web UI, Nginx proxy, detection, and OCR |
 
-To inspect the workflow without configuring Supabase:
+Optional integration checks:
+- **Dart-to-Python OCR integration:** `flutter test test/ocr_service_test.dart --dart-define=OCR_INTEGRATION=true`
+- **Android/Python detector parity:** `android/gradlew -p android/detector-tests test` (see [android/detector-tests/README.md](android/detector-tests/README.md))
 
-```bash
-flutter run -d linux --dart-define=OBELENS_LOCAL_PREVIEW=true
-```
+### CI Pipeline
 
-Use `-d chrome` for browser UI preview. This mode opens the administrator workflow with in-memory course and assignment data and resets on restart. Scanning and exam configuration require an assigned teacher account in the normal app.
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pull requests and pushes to `main`:
+1. **Test job:** Flutter `3.24.0` analysis, `flutter test`, and `bash scripts/test_workflow_db.sh` against a disposable PostgreSQL instance.
+2. **Build job:** Builds and uploads release artifacts for Android (`.apk`), Linux bundle (`.tar.gz`), and Windows release folder.
 
-The repository includes the [app icon](assets/branding/obe_lens_icon.png). Upload your own table photograph to scan. Automated checks generate synthetic table images; no handwritten sample sheet is bundled.
+---
 
-## Testing
+## Build & Deployment
 
-Run from the repository root unless stated otherwise:
+Pass your target `--dart-define` values at build time:
 
-| Check                    | Command                                                                 | Requirements/coverage                                                                                                                                                            |
-| ------------------------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dart analysis            | `flutter analyze`                                                       | Static checks and configured lints                                                                                                                                               |
-| Flutter suite            | `flutter test`                                                          | Auth/navigation, crop/review, marking rules, shared saves, GPA, reports, and exports; external services are generally replaced by fakes                                          |
-| Browser export tests     | `flutter test --platform chrome test/export_file_web_test.dart`           | Chrome (or `CHROME_EXECUTABLE`); Save As, expired user gestures, cancellation, write failures, and download fallback                                                              |
-| Local database suite     | `bash scripts/test_workflow_db.sh`                                      | PostgreSQL tools, Bash, Python 3; applies every migration in a disposable cluster and checks RLS, validation, idempotency, selections, stale replacements, and parallel teachers |
-| Desktop-link setup tests | `python3 -m unittest discover -s scripts -p 'test_desktop_links.py' -v` | Uses temporary paths and mocked OS registration                                                                                                                                  |
-| Compose smoke test       | `python3 docker/smoke_test.py path/to/your-table.png`                   | Running Compose stack and supplied model; checks UI, proxy, detection, and real OCR                                                                                              |
+| Target | Command | Output |
+| --- | --- | --- |
+| Android APK | `flutter build apk --release` | `build/app/outputs/flutter-apk/app-release.apk` |
+| Linux Desktop | `flutter build linux --release` | `build/linux/x64/release/bundle/` |
+| Windows Desktop | `flutter build windows --release` | `build/windows/x64/runner/Release/` |
+| Web Bundle | `flutter build web --release` | `build/web/` |
 
-Python unit/API tests, with the environment active:
-
-```bash
-cd obelens-ocr
-python -m unittest discover -s tests -v
-```
-
-The API tests bind temporary localhost sockets. The database test runner uses a private temporary Unix socket, stops its PostgreSQL cluster on exit, and never connects to the hosted project. `supabase/tests/auth_stub.sql` is for that disposable database only; do not apply it to Supabase.
-
-Optional real-model integration test:
-
-```bash
-flutter test test/ocr_service_test.dart --dart-define=OCR_INTEGRATION=true
-```
-
-It is skipped by default and expects the Unix-style `.venv/bin/python` path at the repository root plus the bundled fine-tuned model; the harness does not resolve a native Windows virtual-environment path. It starts a temporary Python API and checks the Dart-to-Python scan path.
-
-Optional Android/Python detector parity check:
-
-```bash
-android/gradlew -p android/detector-tests test
-```
-
-The wrapper files are Git-ignored; if missing, let a Flutter Android build generate them first, for example `flutter build apk --debug`. The parity runner also needs the root Python environment; use `-Ppython=/absolute/path/to/python` to override it. See [runner instructions](android/detector-tests/README.md). These checks do not replace device-camera, mobile OCR, hosted Auth email, and platform share/save testing.
-
-This documentation update does not assert a fresh run of every test, native build, container build, or hosted service check. Use the commands above and the relevant CI run for your checkout.
-
-## CI pipeline
-
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pull requests targeting `main`, pushes to `main`, and manual dispatch.
-
-1. **Test job:** install dependencies with Flutter 3.24.0, run analysis and Flutter tests, install PostgreSQL, then run the disposable database suite.
-2. **Build job, after tests:** build release APK, Linux bundle, and Windows release folder in a platform matrix. Android uses JDK 17; Linux installs GTK/C++ build dependencies.
-3. **Artifact upload:** store outputs named with platform and commit SHA. The Linux bundle is archived to preserve executable permissions.
-
-CI currently does not run the Python OCR suite, optional real-model integration, detector parity, Docker builds/smoke tests, or hosted Supabase advisors. It does not apply hosted migrations, publish app-store releases, or deploy a public website. The configured pipeline is CI with downloadable build artifacts, not automated production deployment.
-
-## Build and deployment
-
-Include the same `--dart-define` settings used during development in release builds; they are embedded at build time.
-
-| Target              | Command                           | Output                                          |
-| ------------------- | --------------------------------- | ----------------------------------------------- |
-| Android             | `flutter build apk --release`     | `build/app/outputs/flutter-apk/app-release.apk` |
-| Linux               | `flutter build linux --release`   | `build/linux/x64/release/bundle/`               |
-| Windows, on Windows | `flutter build windows --release` | `build/windows/x64/runner/Release/`             |
-| Web                 | `flutter build web --release`     | `build/web/`                                    |
-
-Distribute the complete Linux bundle or Windows release directory, including its `data/` and library files. The executable alone is insufficient. Desktop OCR also needs the Python API; it is not bundled into the native executable.
-
-Register a final installed desktop executable for password-reset links:
+Distribute the entire Linux `bundle/` or Windows `Release/` directory (including `data/` and shared libraries). Register desktop deep links for password recovery after installation:
 
 ```bash
 python3 scripts/register_desktop_links.py /absolute/path/to/obelens
+# Windows: py scripts/register_desktop_links.py "C:\path\to\obelens.exe"
 ```
 
-On Windows, use `py scripts/register_desktop_links.py "C:\path\to\obelens.exe"`. The script registers the current user's handler and, on Linux, the bundled app icon. Linux registration also requires `xdg-mime` from `xdg-utils`. Rerun it if you move the bundle. Test recovery links with the app both closed and already running.
+**Before public production deployment:**
+- Configure release signing for Android (the current release config uses debug signing and application ID `com.example.my_app`).
+- Serve the web build and `/ocr/` reverse proxy behind HTTPS rather than the local loopback Compose defaults.
+- Verify Supabase migrations, Auth redirect URLs, email delivery, and RLS policies.
 
-Before public deployment:
-
-- Configure intended Supabase settings, all migrations, administrator access, and real Auth redirect URLs.
-- Configure release signing: Android's current release build uses the **debug signing configuration**, and its application ID remains `com.example.my_app`.
-- Serve web files with an appropriate same-origin OCR reverse proxy and HTTPS. The supplied local Compose binding and Python development server are not a complete public hosting setup.
-- Confirm the model format/dictionary, hosted access policies, file exports, and device behavior. No production deployment URL or store release is verified by this repository.
+---
 
 ## Security
 
-- Supabase Auth owns login and recovery. Administrator authorization uses trusted `app_metadata`, not user-editable metadata.
-- New teacher profiles await approval. Database access is limited to administrators or approved teachers assigned to the relevant offering; unassigned legacy results remain owner-scoped.
-- Admins manage course definitions, registrations and teacher assignments. Exam configuration and mark saves require an approved, assigned teacher account; admins are explicitly denied these writes.
-- RLS remains enabled. Direct result updates are revoked; the private save operation checks identity, approval, offering access, complete grid shape, marks, maxima, archive state, and revisions.
-- Submission UUIDs support safe retries; group uniqueness and transaction locks protect simultaneous uploads. The server computes counted totals instead of trusting client totals.
-- Uploaded sheets/crops are processed in memory by the HTTP API. Optional image-check scripts explicitly write local output files; those files are ignored.
-- The OCR API's optional bearer token is separate from Supabase authentication, and browser-embedded configuration is observable. Keep server secrets/service-role credentials out of client builds.
-- Git and Docker ignore rules exclude local credentials, caches, and model directories. Ignore rules do not remove previously committed files or erase Git history.
+- **Role isolation:** Admin privileges rely on trusted Supabase `app_metadata`, never user-editable profile fields.
+- **Least-privilege writes:** Admins manage accounts, courses, and teacher assignments, and inspect exam reports read-only; only approved, assigned teachers can configure exams, save marks, or delete exam/student results.
+- **Database enforcement:** RLS is enabled across tables; direct result updates are revoked; server-side RPCs validate approval, offering assignment, grid completeness, maxima, archive status, and optimistic revisions, and compute counted totals server-side.
+- **In-memory image processing:** The Python OCR service processes uploaded sheets in memory without persisting student images.
+
+---
 
 ## Troubleshooting
 
-| Symptom                                                 | Check or action                                                                                                                                                                                                     |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Signup succeeds but login/session is unavailable        | Confirm the email if required; then check registration approval. Pending/rejected accounts cannot enter the teacher workflow.                                                                                       |
-| Course list is empty                                    | Confirm approval and assignment to the correct year/term offering. Sharing a course code alone does not assign its offerings.                                                                                       |
-| Save RPC or `selected_questions` is missing             | Apply all pending migrations, including both `20261127...` files. Rebuild the client with the intended Supabase settings.                                                                                           |
-| Duplicate upload produces a conflict                    | Choose Replace/Keep. If the version changed, review the refreshed prompt; do not bypass the revision check.                                                                                                         |
-| Four-answer legacy result has pending totals/attainment | Open its details and choose the three counted questions.                                                                                                                                                            |
-| Missing model or `OCR inference failed`                 | Check `inference.onnx` and `inference.yml` in `obelens-ocr/models/recognition/` (or `--model-dir`/the read-only mount), install Python requirements, then restart OCR. `/health` alone does not test model loading. |
-| Browser API call fails despite a reachable server       | Keep UI and `/ocr/` behind the same origin. The Python API does not implement CORS/preflight.                                                                                                                       |
-| Environment changes have no effect                      | Distinguish Dart compile-time defines, Python runtime variables, and Compose substitution; rebuild or restart the appropriate component.                                                                            |
-| A photograph is rejected                                | Use PNG/JPEG within 10 MiB and 25 megapixels; include one complete, readable rubric with all rows inside the selected corners.                                                                                      |
-| Detection fails                                         | Adjust corners manually, rotate upright, or capture a clearer image. Arbitrary table layouts are unsupported.                                                                                                       |
-| Password-reset link does not open the app               | Check hosted redirect URLs and desktop handler registration; register again after moving the executable.                                                                                                            |
-| Native tests/builds fail                                | Run `flutter doctor -v`; install the required platform toolchain. Database/API tests also require permission to create local sockets.                                                                               |
-| Spreadsheet format warning                              | Exports are SpreadsheetML XML using `.xls`, not an `.xlsx` ZIP workbook. Open/import with a compatible spreadsheet application.                                                                                     |
+| Symptom | Cause & Resolution |
+| --- | --- |
+| Signup succeeds but teacher cannot enter workflow | Confirm email if required, then have an admin approve the account under **Registrations**. |
+| Assigned courses list is empty | Verify the teacher account is **approved** and explicitly checked under **Assign teacher** for that course. |
+| Missing RPC or column errors on save/delete | Apply all unapplied files in [supabase/migrations](supabase/migrations) in filename order, including `20261127...`, `20261202...`, and `20261204...`. |
+| `OCR inference failed` on first scan | Verify `obelens-ocr/models/recognition/inference.onnx` and `inference.yml` exist and `obelens-ocr/requirements.txt` (`opencv-contrib-python==4.10.0.84`) is installed, then restart the OCR service. |
+| Browser scan fails even though OCR server is running | Serve Web UI and `/ocr/` on the same origin via Nginx/Docker; the Python server does not implement CORS. |
+| `.env` or shell export has no effect on Flutter | Flutter reads `--dart-define` at compile time; rebuild with the desired flags. |
+| Excel shows a format warning opening `.xls` | Exports are SpreadsheetML XML with an `.xls` extension; confirm opening in Excel or LibreOffice Calc. |
 
-## Known limitations and suggested improvements
+---
 
-Current limits:
+## Known Limitations
 
-- OCR assumes the supplied OBE rubric: four question columns, seven part rows, header/total rows, and a separable main table. Moderate bends can be corrected when grid lines are visible; sharp folds, occlusion, unrelated layouts, and unverified handwriting accuracy remain limitations.
-- Android and Python have different runtime adapters. Changing a model's tensor format or dictionary can require code changes; arbitrary supplied models are not interchangeable.
-- Python recognition is lazy and processes cells individually. The shared threaded server limits the CPU-heavy section to two requests, but does not fully bound decoding memory or guard lazy model initialization against simultaneous first scans.
-- Normal dashboards expose course/exam workflows. Legacy unassigned-scanning components remain in source, but there is no Quick Scan action in the standard dashboard.
-- A program-level aggregation page and tests exist in [report_page.dart](lib/workflow/report_page.dart), but it is not wired into normal dashboard navigation. It should not be treated as an exposed user feature.
-- Native iOS/macOS runners, PDF/CSV exports, training/fine-tuning, a student portal, and a verified hosted demo are not included.
-- Some older diagrams/notes in the supplementary documentation describe legacy navigation or exports. Use the current source and this README for the behavior described above.
+- **Fixed rubric layout:** Table extraction expects the standard 4-question × 7-part OBE rubric with header/total rows. Severe folds, heavy occlusion, or unrelated layouts may require manual corner adjustment or manual entry.
+- **Python concurrency:** Model initialization is lazy and cells are recognized sequentially; the threaded server caps concurrent CPU-heavy requests to two.
+- **Unexposed program report:** A program-level aggregation view exists in [lib/workflow/report_page.dart](lib/workflow/report_page.dart) with tests, but is not wired into standard dashboard navigation.
+- **Scope:** Native iOS/macOS builds, PDF/CSV export, model fine-tuning, and a student portal are not included.
 
-Suggested improvements, **not implemented commitments**: batch Python inference, protect model initialization and request memory under concurrency, reduce repeated report queries, add static-asset compression, and extend CI to cover Python and Docker paths. Validate performance and device compatibility before changing model/runtime settings.
+---
 
-## Contributing and contributors
+## Contributing & Contributors
 
-The checkout used for this documentation is on `devs`; the configured CI integration target is `main`. No enforced branching policy or commit-message rule is supplied. For contributions:
+1. Branch from `main` (or the active integration branch) and keep generated files, credentials, and IDE settings out of commits.
+2. Add regression tests for grading, persistence, authorization, or OCR changes and run `flutter analyze`, `flutter test`, and `bash scripts/test_workflow_db.sh`.
+3. Open a pull request describing behavior changes, verification steps, and any required database migrations.
 
-1. Create a focused branch and keep generated files, credentials, local models, and IDE settings out of commits.
-2. Make the smallest complete change and update relevant documentation.
-3. Add meaningful regression tests for grading, persistence, authorization, or OCR behavior. Run the checks relevant to the change.
-4. Use clear commit messages; Conventional Commit-style prefixes such as `fix:`, `feat:`, and `docs:` are recommended, not enforced.
-5. Open a pull request targeting the intended integration branch, describing behavior changes, verification, and any required migration/deployment step.
+Git history records commit identities **Ullas Biswas Shontu**, **ullas-6575**, **2207098-ABTurjo**, and **AB** (see [commit history](https://github.com/ullas-6575/CSE-3200/commits/main/) and [contributors](https://github.com/ullas-6575/CSE-3200/graphs/contributors)).
 
-Git history records the author identities **Ullas Biswas Shontu**, **ullas-6575**, **2207098-ABTurjo**, and **AB**. These are commit identities, potentially aliases, not a verified list of distinct team members or assigned roles. Consult the [commit history](https://github.com/ullas-6575/CSE-3200/commits/main/) and [contributors](https://github.com/ullas-6575/CSE-3200/graphs/contributors) for attribution; no institutional affiliation or formal contribution-role breakdown is provided.
+---
 
-## License and acknowledgements
+## License & Acknowledgements
 
-No project-wide license file is present, so this README does not assign an application license or display a license badge.
+No project-wide license file is currently present in this repository.
 
-The bundled FreeSans font has its own [copyright/license notice](assets/fonts/LICENSE-FreeSans.txt) and [GPL text](assets/fonts/GPL-3.txt), including the stated font exception. These notices concern that asset and do not establish the license of the whole application. Supplied models and other dependencies retain their respective licenses; model redistribution rights are not established by this repository.
+The bundled FreeSans font includes its own [copyright/license notice](assets/fonts/LICENSE-FreeSans.txt) and [GPL text](assets/fonts/GPL-3.txt) with the font exception, which apply to that font asset only. Third-party frameworks, models, and packages retain their respective licenses.
 
-OBE-Lens uses Flutter/Dart, Supabase, PaddleOCR/PaddlePaddle, OpenCV, ONNX Runtime, GNU FreeFont, and the other packages identified in its dependency files. Further technical notes are available in [docs/WORKFLOW.md](docs/WORKFLOW.md), [OCR documentation](obelens-ocr/README.md), and [REQUIREMENTS.txt](REQUIREMENTS.txt).
+OBE-Lens is built with Flutter, Dart, Supabase, PaddleOCR, PaddlePaddle, OpenCV, ONNX Runtime, and GNU FreeFont. Additional technical notes are available in [docs/WORKFLOW.md](docs/WORKFLOW.md), [obelens-ocr/README.md](obelens-ocr/README.md), and [REQUIREMENTS.txt](REQUIREMENTS.txt).
