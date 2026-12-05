@@ -287,6 +287,15 @@ void main() {
     expect(repo.status, RegistrationStatus.approved);
     expect(find.text('Pending (0)'), findsOneWidget);
     expect(find.text('Reviewed'), findsOneWidget);
+    expect(find.text('Suspend'), findsOneWidget);
+    expect(find.text('Reject'), findsNothing);
+    await tester.tap(find.text('Suspend'));
+    await tester.pumpAndSettle();
+    expect(find.text('Suspend account?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Suspend'));
+    await tester.pumpAndSettle();
+    expect(repo.status, RegistrationStatus.rejected);
+    expect(find.text('Approve'), findsOneWidget);
   });
 
   testWidgets('Admin dashboard exposes course management without quick scan',

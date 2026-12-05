@@ -30,14 +30,9 @@ void main() {
         find.widgetWithText(TextFormField, 'Course code'), 'CSE');
     await tester.enterText(
         find.widgetWithText(TextFormField, 'Course title'), 'Course');
-    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('3').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('2').last);
-    await tester.pumpAndSettle();
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+    expect(find.text('Year'), findsNothing);
+    expect(find.text('Term'), findsNothing);
     expect(find.byType(Checkbox), findsNothing);
     for (var i = 0; i < 6; i++) {
       await tester.tap(find.text('Add CO'));
@@ -59,8 +54,8 @@ void main() {
     await tester.tap(find.text('Save course'));
     await tester.pumpAndSettle();
     final course = repo.courseRows.single;
-    expect(repo.offeringRows.single.year, '3');
-    expect(repo.offeringRows.single.term, '2');
+    expect(repo.offeringRows.single.year, '1');
+    expect(repo.offeringRows.single.term, '1');
     expect(course.outcomeCodes, ['CO1', 'CO3', 'CO4', 'CO5', 'CO6']);
     expect(course.outcomes.first.description, isEmpty);
     final co5 = course.outcomes.firstWhere((outcome) => outcome.code == 'CO5');
